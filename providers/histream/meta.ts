@@ -1,5 +1,5 @@
 import { Info, Link, ProviderContext } from "../types";
-import { hiStreamGetJson } from "./shared";
+import { getHiStreamTitle } from "./shared";
 
 export const getMeta = async function ({
   link,
@@ -9,7 +9,7 @@ export const getMeta = async function ({
   providerContext: ProviderContext;
 }): Promise<Info> {
   const id = String(link || "").trim();
-  const data = await hiStreamGetJson(`/sapi/t?c=${encodeURIComponent(id)}`, providerContext);
+  const data = await getHiStreamTitle(id, providerContext);
   const meta = data?.meta || {};
   const title = String(data?.title || meta.name || "Unknown");
   const synopsis = String(meta.description || data?.plot || data?.full || "");
@@ -37,12 +37,11 @@ export const getMeta = async function ({
 
   const linkList: Link[] = [];
   if (isMovie) {
-    const directLinks = sortedGroups
-      .map((g) => ({
-        title: String(g.head || g.quality || "Movie") + (g.size ? ` [${g.size}]` : ""),
-        link: JSON.stringify({ groupKey: g.k, imdbId, head: g.head || "", size: g.size || "", isMovie: true }),
-        type: "movie" as const,
-      }));
+    const directLinks = sortedGroups.map((g) => ({
+      title: String(g.head || g.quality || "Movie") + (g.size ? ` [${g.size}]` : ""),
+      link: JSON.stringify({ groupKey: g.k, imdbId, head: g.head || "", size: g.size || "", isMovie: true }),
+      type: "movie" as const,
+    }));
     if (directLinks.length > 0) {
       linkList.push({ title: "Available Qualities", directLinks });
     }
@@ -51,7 +50,7 @@ export const getMeta = async function ({
       linkList.push({
         title: String(g.head || `Season ${g.season || linkList.length + 1}`),
         quality: g.quality ? String(g.quality) : undefined,
-        episodesLink: JSON.stringify({ groupKey: g.k, imdbId, head: g.head || "", size: g.size || "" }),
+        episodesLink: JSON.stringify({ groupKey: g.k, imdbId, head: g.head || "", size: g.size || "", season: g.season }),
       });
     }
   }

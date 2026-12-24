@@ -1,5 +1,5 @@
 import { ProviderContext, Stream, TextTracks } from "../types";
-import { ANIFAM_BASE_URL, aniFamPost, buildMediaHeaders } from "./shared";
+import { ANIFAM_BASE_URL, aniFamPost, buildMediaHeaders, normalizeVideoQuality } from "./shared";
 import { mimeFromSubUrl, parseJsonSafe, qualitySortValue, resolveRelativeUrl } from "../extractors/http";
 
 function isPlayable(src: any): boolean {
@@ -13,14 +13,17 @@ function isPlayable(src: any): boolean {
 function getTopQuality(qualities: any): string {
   if (!Array.isArray(qualities) || qualities.length === 0) return "1080";
   let maxH = 0;
+  let maxW = 0;
   for (const q of qualities) {
     const h = Number(q?.height || 0);
+    const w = Number(q?.width || 0);
     if (h > maxH) maxH = h;
+    if (w > maxW) maxW = w;
   }
-  return maxH > 0 ? String(maxH) : "1080";
+  return maxH > 0 || maxW > 0 ? normalizeVideoQuality(maxW, maxH) : "1080";
 }
 
-function formatSubs(rawSubs: any[], headers: Record<string, string>): TextTracks {
+function formatSubs(rawSubs: any[]): TextTracks {
   const out: TextTracks = [];
   const seen: Record<string, boolean> = {};
   for (const s of rawSubs || []) {
@@ -34,7 +37,6 @@ function formatSubs(rawSubs: any[], headers: Record<string, string>): TextTracks
       uri: String(s.url),
     });
   }
-  void headers;
   return out;
 }
 
@@ -43,12 +45,12 @@ async function inspectMasterM3u8(
   headers: Record<string, string>,
   providerContext: ProviderContext,
   signal?: AbortSignal
-): Promise<{ maxHeight: number; audios: string[]; subs: any[] } | null> {
+): Promise<{ quality: string; audios: string[]; subs: any[] } | null> {
   if (!/\.m3u8(?:$|\?)/i.test(url)) return null;
   try {
     const res = await providerContext.axios.get(url, {
       headers,
-      timeout: 4500,
+      timeout: 2800,
       signal,
       transformResponse: [(d: any) => d],
     });
@@ -57,7 +59,8 @@ async function inspectMasterM3u8(
     const audios: string[] = [];
     const seenA: Record<string, boolean> = {};
     const subs: any[] = [];
-    let maxHeight = 0;
+    let maxW = 0;
+    let maxH = 0;
     for (const raw of text.split(/\r?\n/)) {
       const line = raw.trim();
       if (line.startsWith("#EXT-X-MEDIA:TYPE=AUDIO")) {
@@ -80,11 +83,16 @@ async function inspectMasterM3u8(
           }
         }
       } else if (line.startsWith("#EXT-X-STREAM-INF:")) {
-        const h = parseInt(line.match(/RESOLUTION=\d+x(\d+)/i)?.[1] || "0", 10);
-        if (h > maxHeight) maxHeight = h;
+        const rm = line.match(/RESOLUTION=(\d+)x(\d+)/i);
+        if (rm) {
+          const w = parseInt(rm[1], 10);
+          const h = parseInt(rm[2], 10);
+          if (w > maxW) maxW = w;
+          if (h > maxH) maxH = h;
+        }
       }
     }
-    return { maxHeight, audios, subs };
+    return { quality: maxW > 0 || maxH > 0 ? normalizeVideoQuality(maxW, maxH) : "1080", audios, subs };
   } catch {
     return null;
   }
@@ -101,7 +109,8 @@ async function fetchTrack(
       `api/v1/app/episodes/${encodeURIComponent(String(episodeId))}/play`,
       { track },
       providerContext,
-      signal
+      signal,
+      4500
     );
     const sources: any[] = Array.isArray(playResp?.sources) ? playResp.sources : [];
     const availableTracks: string[] = Array.isArray(playResp?.tracks) ? playResp.tracks.map(String) : [];
@@ -109,38 +118,46 @@ async function fetchTrack(
     const direct = sources.filter(isPlayable);
     const resolvers = sources.filter((s) => !isPlayable(s) && s?.server_id != null);
 
-    let resolvedMirrors: any[] = [];
-    for (const r of resolvers.slice(0, 2)) {
-      try {
-        const res = await aniFamPost(
-          `api/v1/app/episodes/${encodeURIComponent(String(episodeId))}/resolve`,
-          { server_id: r.server_id, track },
-          providerContext,
-          signal
-        );
-        if (isPlayable(res)) {
-          resolvedMirrors.push(res);
-          break;
-        }
-      } catch {}
-    }
+    // Resolve top mirror concurrently with inspecting direct HLS streams (saves ~1s!)
+    const mirrorPromise: Promise<any[]> =
+      resolvers.length > 0
+        ? aniFamPost(
+            `api/v1/app/episodes/${encodeURIComponent(String(episodeId))}/resolve`,
+            { server_id: resolvers[0].server_id, track },
+            providerContext,
+            signal,
+            3200
+          )
+            .then((res) => (isPlayable(res) ? [res] : []))
+            .catch(() => [])
+        : Promise.resolve([]);
 
-    const valid = direct.concat(resolvedMirrors);
-    if (valid.length === 0) return { streams: [], extraTracks: availableTracks };
+    const [enrichedDirect, resolvedMirrors] = await Promise.all([
+      Promise.all(
+        direct.map(async (src) => {
+          const headers = buildMediaHeaders(String(src.url), src.media_headers);
+          const meta = await inspectMasterM3u8(String(src.url), headers, providerContext, signal);
+          return { src, headers, meta };
+        })
+      ),
+      mirrorPromise,
+    ]);
 
-    const trackLabel = track === "dub" ? "DUB" : track === "hsub" ? "HARDSUB" : "SUB";
-    const enriched = await Promise.all(
-      valid.map(async (src) => {
+    const enrichedMirrors = await Promise.all(
+      resolvedMirrors.map(async (src) => {
         const headers = buildMediaHeaders(String(src.url), src.media_headers);
         const meta = await inspectMasterM3u8(String(src.url), headers, providerContext, signal);
         return { src, headers, meta };
       })
     );
 
+    const enriched = enrichedDirect.concat(enrichedMirrors);
+    if (enriched.length === 0) return { streams: [], extraTracks: availableTracks };
+
+    const trackLabel = track === "dub" ? "DUB" : track === "hsub" ? "HARDSUB" : "SUB";
     let fallbackSubs: TextTracks = [];
     for (const e of enriched) {
-      const rawSubs = [...(e.src.subtitles || []), ...(e.meta?.subs || [])];
-      const f = formatSubs(rawSubs, e.headers);
+      const f = formatSubs([...(e.src.subtitles || []), ...(e.meta?.subs || [])]);
       if (f.length > 0) {
         fallbackSubs = f;
         break;
@@ -151,17 +168,17 @@ async function fetchTrack(
     for (const { src, headers, meta } of enriched) {
       const url = String(src.url);
       const isMp4 = String(src.kind || "").toLowerCase() === "mp4" || /\.mp4(?:$|[?#])/i.test(url);
-      const quality = meta?.maxHeight ? String(meta.maxHeight) : getTopQuality(src.qualities);
-      const audioTag =
-        meta && meta.audios.length > 1 ? `MULTI [${meta.audios.join("·")}]` : trackLabel;
+      const quality = meta?.quality || getTopQuality(src.qualities);
+      const audioTag = meta && meta.audios.length > 1 ? `MULTI [${meta.audios.join("·")}]` : trackLabel;
       const serverName = String(src.server || "AniFam");
-      const rawSubs = [...(src.subtitles || []), ...(meta?.subs || [])];
-      const subs = formatSubs(rawSubs, headers);
+      const subs = formatSubs([...(src.subtitles || []), ...(meta?.subs || [])]);
       streams.push({
         server: `AniFam ${serverName} [${audioTag}]`,
         link: url,
         type: isMp4 ? "mp4" : "m3u8",
         quality,
+        tag: audioTag,
+        tags: [audioTag, `${quality}p`, isMp4 ? "MP4" : "HLS"],
         headers: headers || { Referer: `${ANIFAM_BASE_URL}/` },
         subtitles: subs.length > 0 ? subs : fallbackSubs.length > 0 ? fallbackSubs : undefined,
       });
@@ -203,7 +220,7 @@ export const getStream = async function ({
     const extra: string[] = [];
     for (const grp of first) {
       for (const t of grp.extraTracks) {
-        if (t && !queried[t]) {
+        if (t && !queried[t] && (t === "hin" || t === "hindi" || t === "multi" || t === "dub" || t === "sub")) {
           queried[t] = true;
           extra.push(t);
         }

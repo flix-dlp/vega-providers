@@ -1,5 +1,5 @@
 import { Info, Link, ProviderContext } from "../types";
-import { mbRequest } from "./shared";
+import { getMbSubjectDetail, mbRequest } from "./shared";
 
 export const getMeta = async function ({
   link,
@@ -9,13 +9,7 @@ export const getMeta = async function ({
   providerContext: ProviderContext;
 }): Promise<Info> {
   const subjectId = String(link || "").trim();
-  const detRes = await mbRequest(
-    "GET",
-    `/wefeed-mobile-bff/subject-api/get?subjectId=${encodeURIComponent(subjectId)}`,
-    null,
-    providerContext
-  );
-  const d = detRes?.data || {};
+  const d = (await getMbSubjectDetail(subjectId, providerContext)) || {};
   const title = String(d.title || "Unknown");
   const synopsis = String(d.description || "");
   const poster = String(d.cover?.url || "");
@@ -53,7 +47,9 @@ export const getMeta = async function ({
         "GET",
         `/wefeed-mobile-bff/subject-api/season-info?subjectId=${encodeURIComponent(subjectId)}`,
         null,
-        providerContext
+        providerContext,
+        undefined,
+        4500
       );
       seasons = Array.isArray(sInfo?.data?.seasons) ? sInfo.data.seasons : [];
     } catch {}

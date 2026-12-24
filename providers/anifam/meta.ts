@@ -1,5 +1,5 @@
 import { Info, Link, ProviderContext } from "../types";
-import { aniFamGet, resolveAniFamImg } from "./shared";
+import { aniFamGet, getAniFamDetail, resolveAniFamImg } from "./shared";
 
 export const getMeta = async function ({
   link,
@@ -9,7 +9,7 @@ export const getMeta = async function ({
   providerContext: ProviderContext;
 }): Promise<Info> {
   const animeId = String(link || "").trim();
-  const det = await aniFamGet(`api/v1/app/anime/${encodeURIComponent(animeId)}`, providerContext);
+  const det = await getAniFamDetail(animeId, providerContext);
   const title = String(det?.title || det?.title_romaji || det?.title_jp || "Unknown Anime");
   const synopsis = String(det?.synopsis || det?.description || "");
   const poster = resolveAniFamImg(det?.poster);

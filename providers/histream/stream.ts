@@ -1,6 +1,6 @@
 import { ProviderContext, Stream, TextTracks } from "../types";
 import { DEFAULT_UA, formatBytes, hiStreamGetJson } from "./shared";
-import { mimeFromSubUrl, normalizeQualityDigits, parseJsonSafe, qualitySortValue } from "../extractors/http";
+import { mapWithLimit, mimeFromSubUrl, normalizeQualityDigits, parseJsonSafe, qualitySortValue } from "../extractors/http";
 
 const PREFERRED_OPTIONS = ["fsl2", "fsl", "server1", "gdirect"];
 const BLOCKED_OPTIONS: Record<string, boolean> = { ten: true, pixel: true };
@@ -8,14 +8,17 @@ const WYZIE_SUB_KEY = "wyzie-bdc33980f1590134693cda293930eade";
 
 async function fetchImdbSubs(
   imdbId: string,
+  season: number | undefined,
+  episode: number | undefined,
   providerContext: ProviderContext,
   signal?: AbortSignal
 ): Promise<TextTracks> {
   if (!/^tt\d+$/i.test(imdbId)) return [];
   try {
+    const epQuery = season && episode ? `&season=${season}&episode=${episode}` : "";
     const res = await providerContext.axios.get(
-      `https://sub.wyzie.io/search?id=${encodeURIComponent(imdbId)}&key=${WYZIE_SUB_KEY}`,
-      { headers: { "User-Agent": DEFAULT_UA }, timeout: 4000, signal, validateStatus: () => true }
+      `https://sub.wyzie.io/search?id=${encodeURIComponent(imdbId)}${epQuery}&key=${WYZIE_SUB_KEY}`,
+      { headers: { "User-Agent": DEFAULT_UA }, timeout: 2800, signal, validateStatus: () => true }
     );
     const list = parseJsonSafe(res.data);
     if (!Array.isArray(list)) return [];
@@ -53,7 +56,7 @@ async function probeDirect(
         Range: "bytes=0-63",
       },
       responseType: "arraybuffer",
-      timeout: 6000,
+      timeout: 3200,
       signal,
       validateStatus: () => true,
     });
@@ -101,11 +104,13 @@ export const getStream = async function ({
     const parsed = parseJsonSafe(link) || {};
     const imdbId = String(parsed.imdbId || "");
     const head = String(parsed.head || "");
-    const subsPromise = imdbId ? fetchImdbSubs(imdbId, providerContext, signal) : Promise.resolve([] as TextTracks);
+    const subsPromise = imdbId
+      ? fetchImdbSubs(imdbId, parsed.season, parsed.episode, providerContext, signal)
+      : Promise.resolve([] as TextTracks);
 
     let hosts: any[] = Array.isArray(parsed.hosts) ? parsed.hosts : [];
     if (hosts.length === 0 && parsed.groupKey) {
-      const gJson = await hiStreamGetJson(`/sapi/g?k=${encodeURIComponent(parsed.groupKey)}`, providerContext, signal);
+      const gJson = await hiStreamGetJson(`/sapi/g?k=${encodeURIComponent(parsed.groupKey)}`, providerContext, signal, 4500);
       hosts = Array.isArray(gJson?.items?.[0]?.hosts) ? gJson.items[0].hosts : [];
     }
 
@@ -114,46 +119,71 @@ export const getStream = async function ({
       return score(b) - score(a);
     });
 
-    const streams: (Stream & { _r2?: boolean })[] = [];
+    interface OptEntry {
+      opt: any;
+      file: string;
+      size: string;
+      hostName: string;
+      prio: number;
+    }
+
+    // Fetch /sapi/dl for all hosts in parallel
+    const dlList: OptEntry[][] = await Promise.all(
+      hosts
+        .filter((h) => h && h.k)
+        .map(async (host): Promise<OptEntry[]> => {
+          const dlJson = await hiStreamGetJson(`/sapi/dl?k=${encodeURIComponent(host.k)}`, providerContext, signal, 4500);
+          if (!dlJson || dlJson.error || !Array.isArray(dlJson.options)) return [];
+          return dlJson.options
+            .filter((o: any) => o && (o.ks || o.k) && !BLOCKED_OPTIONS[String(o.id || "").toLowerCase()])
+            .map((o: any): OptEntry => ({
+              opt: o,
+              file: String(dlJson.file || ""),
+              size: String(dlJson.size || parsed.size || ""),
+              hostName: String(host.name || "Direct"),
+              prio: (() => {
+                const idx = PREFERRED_OPTIONS.indexOf(String(o.id || "").toLowerCase());
+                return idx >= 0 ? 100 - idx * 15 : o.kind === "direct" ? 60 : 10;
+              })(),
+            }));
+        })
+    );
+
+    const flatOpts: OptEntry[] = dlList
+      .reduce<OptEntry[]>((acc, cur) => acc.concat(cur), [])
+      .sort((a, b) => b.prio - a.prio)
+      .slice(0, 6);
+
+    // Resolve /sapi/go and probe Range bytes concurrently (bounded concurrency 4)
+    const probedList = await mapWithLimit(flatOpts, 4, async (entry) => {
+      const optKey = String(entry.opt.ks || entry.opt.k);
+      const goJson = await hiStreamGetJson(`/sapi/go?k=${encodeURIComponent(optKey)}&m=u`, providerContext, signal, 4000);
+      if (!goJson || !goJson.url) return null;
+      const probed = await probeDirect(String(goJson.url), entry.file, providerContext, signal);
+      if (!probed) return null;
+      return { entry, probed };
+    });
+
     const seen: Record<string, boolean> = {};
-
-    for (const host of hosts) {
-      if (!host || !host.k) continue;
-      const dlJson = await hiStreamGetJson(`/sapi/dl?k=${encodeURIComponent(host.k)}`, providerContext, signal);
-      if (!dlJson || dlJson.error || !Array.isArray(dlJson.options)) continue;
-
-      const orderedOpts = dlJson.options
-        .filter((o: any) => o && (o.ks || o.k) && !BLOCKED_OPTIONS[String(o.id || "").toLowerCase()])
-        .sort((a: any, b: any) => {
-          const prio = (o: any) => {
-            const idx = PREFERRED_OPTIONS.indexOf(String(o.id || "").toLowerCase());
-            return idx >= 0 ? 100 - idx * 15 : o.kind === "direct" ? 60 : 10;
-          };
-          return prio(b) - prio(a);
-        });
-
-      for (const opt of orderedOpts) {
-        const optKey = String(opt.ks || opt.k);
-        const goJson = await hiStreamGetJson(`/sapi/go?k=${encodeURIComponent(optKey)}&m=u`, providerContext, signal);
-        if (!goJson || !goJson.url || seen[goJson.url]) continue;
-
-        const probed = await probeDirect(String(goJson.url), String(dlJson.file || ""), providerContext, signal);
-        if (!probed || seen[probed.url]) continue;
-        seen[probed.url] = true;
-
-        const quality = normalizeQualityDigits(`${head} ${dlJson.file || ""}`);
-        const sizeLabel = probed.sizeStr || String(dlJson.size || parsed.size || "");
-        const hostTag = probed.isR2 ? "R2 Direct" : String(opt.id || host.name || "Direct").toUpperCase();
-        streams.push({
-          server: `HiStream ${hostTag}${sizeLabel ? ` (${sizeLabel})` : ""}`,
-          link: probed.url,
-          type: probed.ext,
-          quality,
-          _r2: probed.isR2,
-        });
-        if (streams.length >= 4) break;
-      }
-      if (streams.length >= 4) break;
+    const streams: (Stream & { _r2?: boolean })[] = [];
+    for (const hit of probedList) {
+      if (!hit || seen[hit.probed.url]) continue;
+      seen[hit.probed.url] = true;
+      const { entry, probed } = hit;
+      const quality = normalizeQualityDigits(`${head} ${entry.file}`);
+      const sizeLabel = probed.sizeStr || entry.size;
+      const hostTag = probed.isR2 ? "R2 Direct" : String(entry.opt.id || entry.hostName).toUpperCase();
+      const tags = [hostTag, `${quality}p`, probed.ext.toUpperCase()];
+      if (sizeLabel) tags.push(sizeLabel);
+      streams.push({
+        server: `HiStream ${hostTag}${sizeLabel ? ` (${sizeLabel})` : ""}`,
+        link: probed.url,
+        type: probed.ext,
+        quality,
+        tag: hostTag,
+        tags,
+        _r2: probed.isR2,
+      });
     }
 
     const subs = await subsPromise;

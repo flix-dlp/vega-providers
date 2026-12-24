@@ -1,5 +1,5 @@
 import { Post, ProviderContext } from "../types";
-import { hiStreamGetJson } from "./shared";
+import { getHiStreamHome, hiStreamGetJson } from "./shared";
 
 function itemsToPosts(items: any[]): Post[] {
   const out: Post[] = [];
@@ -9,11 +9,17 @@ function itemsToPosts(items: any[]): Post[] {
     const id = String(it.id);
     if (seen[id]) continue;
     seen[id] = true;
-    out.push({
+    const post: Post = {
       title: String(it.title) + (it.year ? ` (${it.year})` : ""),
       link: id,
       image: String(it.poster || ""),
-    });
+    };
+    const full = String(it.full || "");
+    if (/2160p|4k/i.test(full)) post.tag = "4K";
+    else if (/1080p/i.test(full)) post.tag = "1080p";
+    if (/hindi/i.test(full) && /english/i.test(full)) post.cornerTag = "DUAL";
+    else if (/hindi/i.test(full)) post.cornerTag = "HINDI";
+    out.push(post);
   }
   return out;
 }
@@ -36,7 +42,8 @@ export const getSearchPosts = async function ({
     const res = await hiStreamGetJson(
       `/sapi/search?q=${encodeURIComponent(q)}&page=${Math.max(1, Number(page) || 1)}`,
       providerContext,
-      signal
+      signal,
+      5500
     );
     return itemsToPosts(res?.items || []);
   } catch (err) {
@@ -75,17 +82,17 @@ export const getPosts = async function ({
     if (f.startsWith("home:")) {
       if (p > 1) return [];
       const key = f.slice("home:".length).trim();
-      const home = await hiStreamGetJson("/sapi/home", providerContext, signal);
+      const home = await getHiStreamHome(providerContext, signal);
       return itemsToPosts(home?.[key] || []);
     }
 
     if (f.startsWith("list:")) {
       const qs = f.slice("list:".length).trim();
-      const res = await hiStreamGetJson(`/sapi/list?${qs}&page=${p}`, providerContext, signal);
+      const res = await hiStreamGetJson(`/sapi/list?${qs}&page=${p}`, providerContext, signal, 5500);
       return itemsToPosts(res?.items || []);
     }
 
-    const res = await hiStreamGetJson(`/sapi/list?page=${p}`, providerContext, signal);
+    const res = await hiStreamGetJson(`/sapi/list?page=${p}`, providerContext, signal, 5500);
     return itemsToPosts(res?.items || []);
   } catch (err) {
     console.error("[HiStream] getPosts error:", err);

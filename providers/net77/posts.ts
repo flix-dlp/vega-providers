@@ -1,8 +1,15 @@
 import { Post, ProviderContext } from "../types";
-import { OTT_PLATFORMS, encodeLink, net77GetJson, resolvePosterUrl } from "./shared";
+import {
+  OTT_PLATFORMS,
+  encodeLink,
+  getNet77Main,
+  getNet77PostCached,
+  net77GetJson,
+  resolvePosterUrl,
+} from "./shared";
 import { mapWithLimit } from "../extractors/http";
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 10;
 
 export const getSearchPosts = async function ({
   searchQuery,
@@ -18,34 +25,33 @@ export const getSearchPosts = async function ({
   const q = String(searchQuery || "").trim();
   if (!q) return [];
 
-  const groups = await Promise.all(
+  const groups = await Promise.allSettled(
     OTT_PLATFORMS.map(async (ott) => {
-      try {
-        const { data } = await net77GetJson(
-          `/newtv/search.php?s=${encodeURIComponent(q)}`,
-          ott.id,
-          providerContext,
-          signal
-        );
-        const list = Array.isArray(data?.searchResult) ? data.searchResult : [];
-        const imgTpl = String(data?.imgcdn || "");
-        return list
-          .filter((item: any) => item && item.id && item.t)
-          .map((item: any) => ({
-            title: `${item.t} [${ott.name}]`,
-            link: encodeLink(ott.id, String(item.id)),
-            image: resolvePosterUrl(imgTpl, String(item.id), ott.id),
-          }));
-      } catch {
-        return [] as Post[];
-      }
+      const { data } = await net77GetJson(
+        `/newtv/search.php?s=${encodeURIComponent(q)}`,
+        ott.id,
+        providerContext,
+        signal,
+        4500
+      );
+      const list = Array.isArray(data?.searchResult) ? data.searchResult : [];
+      const imgTpl = String(data?.imgcdn || "");
+      return list
+        .filter((item: any) => item && item.id && item.t)
+        .map((item: any) => ({
+          title: `${item.t}`,
+          link: encodeLink(ott.id, String(item.id)),
+          image: resolvePosterUrl(imgTpl, String(item.id), ott.id),
+          cornerTag: ott.name,
+        })) as Post[];
     })
   );
 
   const out: Post[] = [];
   const seen: Record<string, boolean> = {};
   for (const g of groups) {
-    for (const p of g) {
+    if (g.status !== "fulfilled") continue;
+    for (const p of g.value) {
       if (seen[p.link]) continue;
       seen[p.link] = true;
       out.push(p);
@@ -82,7 +88,7 @@ export const getPosts = async function ({
     const [ottRaw, sectionRaw] = f.split(":");
     const ott = ottRaw || "nf";
     const section = sectionRaw || "home";
-    const { data } = await net77GetJson(`/newtv/main.php?p=${encodeURIComponent(section)}`, ott, providerContext, signal);
+    const data = await getNet77Main(ott, section, providerContext, signal);
     const imgTpl = String(data?.imgcdn_v || data?.imgcdn || "");
     const rows: any[] = Array.isArray(data?.post) ? data.post : [];
     const ids: string[] = [];
@@ -104,16 +110,20 @@ export const getPosts = async function ({
     const slice = ids.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE);
     if (slice.length === 0) return [];
 
-    const posts = await mapWithLimit(slice, 6, async (id) => {
+    const posts = await mapWithLimit(slice, 5, async (id) => {
       try {
-        const { data: post } = await net77GetJson(`/newtv/post.php?id=${encodeURIComponent(id)}`, ott, providerContext, signal);
+        // Never storm verify.php / mobiledetect on a single slow post card
+        const post = await getNet77PostCached(ott, id, providerContext, signal, false);
         const title = String(post?.title || post?.title_name || post?.t || "").trim();
         if (!title) return null;
-        return {
+        const item: Post = {
           title,
           link: encodeLink(ott, id),
           image: resolvePosterUrl(imgTpl, id, ott),
-        } as Post;
+        };
+        if (post?.hdsd) item.tag = String(post.hdsd);
+        if (post?.year) item.cornerTag = String(post.year);
+        return item;
       } catch {
         return null;
       }

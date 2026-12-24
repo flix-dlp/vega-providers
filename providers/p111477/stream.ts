@@ -8,6 +8,25 @@ const SEARCH_PLAN: { sort: string | null; limit: number }[] = [
   { sort: "file-desc", limit: 4 },
 ];
 
+interface FileEntry {
+  name: string;
+  url: string;
+  size: string;
+  sizeMb: number;
+  probe: number;
+}
+
+function parseSizeMb(s: string): number {
+  const m = String(s || "").match(/([\d.]+)\s*(TB|GB|MB|KB)/i);
+  if (!m) return 0;
+  const val = parseFloat(m[1]);
+  const unit = m[2].toUpperCase();
+  if (unit === "TB") return val * 1024 * 1024;
+  if (unit === "GB") return val * 1024;
+  if (unit === "MB") return val;
+  return val / 1024;
+}
+
 function episodeMatch(name: string, season: number, episode: number): boolean {
   const m = String(name || "").match(/S(\d+)E(\d+)/i);
   if (m) return parseInt(m[1], 10) === season && parseInt(m[2], 10) === episode;
@@ -16,11 +35,18 @@ function episodeMatch(name: string, season: number, episode: number): boolean {
   return false;
 }
 
-function codecRank(name: string): number {
-  if (/x264|avc|h\.?264/i.test(name)) return 0;
-  if (/x265|hevc|h\.?265/i.test(name)) return 2;
-  if (/av1/i.test(name)) return 3;
-  return 1;
+function codecLabel(name: string): { label: string; rank: number } {
+  if (/x264|avc|h\.?264/i.test(name)) return { label: "x264", rank: 0 };
+  if (/x265|hevc|h\.?265/i.test(name)) return { label: "x265", rank: 2 };
+  if (/av1/i.test(name)) return { label: "AV1", rank: 3 };
+  return { label: "", rank: 1 };
+}
+
+function isReasonableStreamSize(quality: string, sizeMb: number): boolean {
+  if (sizeMb <= 0) return true;
+  if (quality === "2160") return sizeMb <= 14000;
+  if (quality === "1080") return sizeMb <= 7000;
+  return sizeMb <= 4000;
 }
 
 async function fetchImdbSubs(
@@ -37,7 +63,7 @@ async function fetchImdbSubs(
       : `/subtitles/movie/${encodeURIComponent(imdbId)}.json`;
     const res = await providerContext.axios.get(`${SUB_ADDON_BASE}${path}`, {
       headers: { "User-Agent": UA },
-      timeout: 4500,
+      timeout: 2500,
       signal,
       validateStatus: () => true,
     });
@@ -59,10 +85,67 @@ async function fetchImdbSubs(
   }
 }
 
+function probeFilesFast(
+  files: FileEntry[],
+  providerContext: ProviderContext,
+  signal?: AbortSignal
+): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = 0;
+    let playable = false;
+    let done = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        resolve();
+      }
+    };
+    if (files.length === 0) return finish();
+
+    const timer = setTimeout(finish, 3000);
+    const check = () => {
+      if (settled === files.length || (playable && settled >= 3)) {
+        clearTimeout(timer);
+        finish();
+      }
+    };
+
+    for (const f of files) {
+      providerContext.axios
+        .head(f.url, {
+          headers: { Referer: `${IDX_BASE}/`, "User-Agent": UA },
+          timeout: 2800,
+          signal,
+          validateStatus: () => true,
+        })
+        .then(
+          (hRes) => {
+            if (hRes.status >= 200 && hRes.status < 300) {
+              f.probe = 0;
+              playable = true;
+            } else if (hRes.status === 429 && String(hRes.headers?.["content-type"] || "").includes("text/plain")) {
+              f.probe = 2;
+            } else {
+              f.probe = 3;
+            }
+            settled++;
+            check();
+          },
+          () => {
+            f.probe = 1;
+            settled++;
+            check();
+          }
+        );
+    }
+  });
+}
+
 export const getStream = async function ({
   link,
   signal,
   providerContext,
+  isDownload,
 }: {
   link: string;
   type: string;
@@ -78,12 +161,17 @@ export const getStream = async function ({
     const episode = parseInt(parts[3] || "1", 10) || 1;
     if (!/^tt\d+$/i.test(imdbId)) return [];
 
-    const subsPromise = fetchImdbSubs(imdbId, isSeries, season, episode, providerContext, signal);
+    // Fetch subtitles in parallel with bounded 2.5s budget so slow subs never stall playback
+    const subsPromise = Promise.race([
+      fetchImdbSubs(imdbId, isSeries, season, episode, providerContext, signal),
+      new Promise<TextTracks>((r) => setTimeout(() => r([]), 2600)),
+    ]);
+
     const streamPath = isSeries
       ? `series/${imdbId}:${season}:${episode}.json`
       : `movie/${imdbId}.json`;
 
-    const files: { name: string; url: string; size: string; probe: number }[] = [];
+    const files: FileEntry[] = [];
     const seenUrl: Record<string, boolean> = {};
 
     for (const step of SEARCH_PLAN) {
@@ -92,43 +180,26 @@ export const getStream = async function ({
       try {
         const res = await providerContext.axios.get(`${ADDON_STREAM}${cfg}/stream/${streamPath}`, {
           headers: { "User-Agent": UA, Accept: "application/json" },
-          timeout: 10000,
+          timeout: 6500,
           signal,
           validateStatus: () => true,
         });
         if (res.status >= 200 && res.status < 300) data = parseJsonSafe(res.data);
       } catch {}
       const list: any[] = Array.isArray(data?.streams) ? data.streams : [];
-      const fresh: { name: string; url: string; size: string; probe: number }[] = [];
+      const fresh: FileEntry[] = [];
       for (const st of list) {
         if (!st || !st.url || !st.title || seenUrl[st.url]) continue;
-        const m = String(st.title).match(/^(.+?)\s*\[[^\]]*?([\d.]+\s*(?:GB|MB|KB))\]\s*$/i);
+        const m = String(st.title).match(/^(.+?)\s*\[[^\]]*?([\d.]+\s*(?:TB|GB|MB|KB))\]\s*$/i);
         const name = m ? m[1] : String(st.title);
         const size = m ? m[2].trim() : "";
         if (isSeries && !episodeMatch(name, season, episode)) continue;
         seenUrl[st.url] = true;
-        fresh.push({ name, url: String(st.url), size, probe: 1 });
+        fresh.push({ name, url: String(st.url), size, sizeMb: parseSizeMb(size), probe: 1 });
       }
       if (fresh.length === 0) continue;
 
-      await Promise.all(
-        fresh.map(async (f) => {
-          try {
-            const hRes = await providerContext.axios.head(f.url, {
-              headers: { Referer: `${IDX_BASE}/`, "User-Agent": UA },
-              timeout: 4500,
-              signal,
-              validateStatus: () => true,
-            });
-            if (hRes.status >= 200 && hRes.status < 300) f.probe = 0;
-            else if (hRes.status === 429 && String(hRes.headers?.["content-type"] || "").includes("text/plain")) f.probe = 2;
-            else f.probe = 3;
-          } catch {
-            f.probe = 1;
-          }
-        })
-      );
-
+      await probeFilesFast(fresh, providerContext, signal);
       files.push(...fresh);
       if (fresh.some((f) => f.probe === 0)) break;
     }
@@ -138,22 +209,42 @@ export const getStream = async function ({
 
     files.sort((a, b) => {
       if (a.probe !== b.probe) return a.probe - b.probe;
-      const qa = qualitySortValue(normalizeQualityDigits(a.name));
-      const qb = qualitySortValue(normalizeQualityDigits(b.name));
+      const qaStr = normalizeQualityDigits(a.name);
+      const qbStr = normalizeQualityDigits(b.name);
+
+      // For streaming (not download), prefer mobile-friendly sizes before huge 50-100GB remuxes
+      if (!isDownload) {
+        const aOk = isReasonableStreamSize(qaStr, a.sizeMb) ? 1 : 0;
+        const bOk = isReasonableStreamSize(qbStr, b.sizeMb) ? 1 : 0;
+        if (aOk !== bOk) return bOk - aOk;
+      }
+
+      const qa = qualitySortValue(qaStr);
+      const qb = qualitySortValue(qbStr);
       if (qa !== qb) return qb - qa;
-      return codecRank(a.name) - codecRank(b.name);
+      const ca = codecLabel(a.name).rank;
+      const cb = codecLabel(b.name).rank;
+      if (ca !== cb) return ca - cb;
+      if (a.sizeMb > 0 && b.sizeMb > 0) return a.sizeMb - b.sizeMb;
+      return 0;
     });
 
     const headers = { Referer: `${IDX_BASE}/`, "User-Agent": UA };
     return files.slice(0, 10).map((f) => {
       const ext = /\.mp4\b/i.test(f.name || f.url) ? "mp4" : "mkv";
       const quality = normalizeQualityDigits(f.name);
-      const statusTag = f.probe === 0 ? "" : f.probe === 2 ? " [Busy]" : "";
+      const codec = codecLabel(f.name).label;
+      const statusTag = f.probe === 2 ? " [Busy]" : "";
+      const tags = [`${quality}p`, ext.toUpperCase()];
+      if (codec) tags.push(codec);
+      if (f.size) tags.push(f.size);
       return {
-        server: `111477 ${ext.toUpperCase()}${f.size ? ` (${f.size})` : ""}${statusTag}`,
+        server: `111477 ${ext.toUpperCase()}${codec ? ` ${codec}` : ""}${f.size ? ` (${f.size})` : ""}${statusTag}`,
         link: f.url,
         type: ext,
         quality,
+        tag: codec || ext.toUpperCase(),
+        tags,
         headers,
         subtitles: subs.length > 0 ? subs : undefined,
       };

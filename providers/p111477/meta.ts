@@ -1,6 +1,9 @@
 import { Info, Link, ProviderContext } from "../types";
 import { CINEMETA_BASE, UA } from "./shared";
 import { parseJsonSafe } from "../extractors/http";
+import { cachedSingleflight } from "../extractors/cache";
+
+const META_TTL = 30 * 60 * 1000;
 
 export const getMeta = async function ({
   link,
@@ -13,11 +16,19 @@ export const getMeta = async function ({
   const [typeRaw, imdbId] = raw.includes("|") ? raw.split("|") : ["movie", raw];
   const type = typeRaw === "series" ? "series" : "movie";
 
-  const res = await providerContext.axios.get(`${CINEMETA_BASE}/meta/${type}/${encodeURIComponent(imdbId)}.json`, {
-    headers: { "User-Agent": UA },
-    timeout: 9000,
-  });
-  const m = parseJsonSafe(res.data)?.meta || {};
+  const m = await cachedSingleflight(
+    `cm_meta_${type}_${imdbId}`,
+    META_TTL,
+    async () => {
+      const res = await providerContext.axios.get(`${CINEMETA_BASE}/meta/${type}/${encodeURIComponent(imdbId)}.json`, {
+        headers: { "User-Agent": UA },
+        timeout: 6000,
+      });
+      return parseJsonSafe(res.data)?.meta || {};
+    },
+    { shouldCache: (d) => Boolean(d && d.name) }
+  );
+
   const title = String(m.name || imdbId);
   const poster = String(m.poster || `https://images.metahub.space/poster/medium/${imdbId}/img`);
   const image = String(m.background || poster);

@@ -8,6 +8,7 @@ import {
   utf8ToBytes,
 } from "../extractors/crypto";
 import { getHeaderValue, parseJsonSafe } from "../extractors/http";
+import { cachedSingleflight } from "../extractors/cache";
 
 export const HOST_POOL = [
   "https://api.inmoviebox.com",
@@ -27,6 +28,8 @@ const PACKAGE_NAME = "com.community.oneroom";
 const VERSION_NAME = "4.0.01.0813.03";
 const VERSION_CODE = 50020117;
 const SESSION_CACHE_KEY = "moviebox_session_v1";
+const CATALOG_TTL = 10 * 60 * 1000;
+const DETAIL_TTL = 10 * 60 * 1000;
 
 const SECRET_KEY_BYTES = (() => {
   const first = bytesToUtf8(base64DecodeBytes(SECRET_KEY_DEFAULT_B64));
@@ -47,6 +50,7 @@ interface MBSession {
 }
 
 let memorySession: MBSession | null = null;
+let inflightSession: Promise<MBSession> | null = null;
 
 function randomHex(len: number): string {
   const chars = "0123456789abcdef";
@@ -192,52 +196,63 @@ export async function ensureSession(
   if (!forceRefresh && memorySession && isTokenValid(memorySession.token)) {
     return memorySession;
   }
-  if (!forceRefresh && kvStore) {
-    try {
-      const cached = await kvStore.get<MBSession>(SESSION_CACHE_KEY);
-      if (cached && cached.token && cached.identity && isTokenValid(cached.token)) {
-        memorySession = cached;
-        return cached;
-      }
-    } catch {}
-  }
+  if (!forceRefresh && inflightSession) return inflightSession;
 
-  const session: MBSession = {
-    token: "",
-    identity: memorySession?.identity || createIdentity(),
-    hostIndex: memorySession?.hostIndex || 0,
-  };
+  const task = (async () => {
+    if (!forceRefresh && kvStore) {
+      try {
+        const cached = await kvStore.get<MBSession>(SESSION_CACHE_KEY);
+        if (cached && cached.token && cached.identity && isTokenValid(cached.token)) {
+          memorySession = cached;
+          return cached;
+        }
+      } catch {}
+    }
 
-  for (let i = 0; i < 3; i++) {
-    const idx = (session.hostIndex + i) % HOST_POOL.length;
-    const url = `${HOST_POOL[idx]}/wefeed-mobile-bff/user-api/visitor-login`;
-    try {
-      const res = await axios.post(url, "{}", {
-        headers: buildSignedHeaders("POST", url, "{}", session.identity, ""),
-        timeout: 7000,
-        validateStatus: () => true,
-      });
-      absorbXUser(res.headers, session);
-      const data = parseJsonSafe(res.data);
-      if (data?.data?.token) {
-        session.token = String(data.data.token);
-        session.hostIndex = idx;
-        break;
-      }
-      if (session.token) {
-        session.hostIndex = idx;
-        break;
-      }
-    } catch {}
-  }
+    const session: MBSession = {
+      token: "",
+      identity: memorySession?.identity || createIdentity(),
+      hostIndex: memorySession?.hostIndex || 0,
+    };
 
-  memorySession = session;
-  if (kvStore && session.token) {
-    try {
-      await kvStore.set(SESSION_CACHE_KEY, session);
-    } catch {}
+    for (let i = 0; i < 2; i++) {
+      const idx = (session.hostIndex + i) % HOST_POOL.length;
+      const url = `${HOST_POOL[idx]}/wefeed-mobile-bff/user-api/visitor-login`;
+      try {
+        const res = await axios.post(url, "{}", {
+          headers: buildSignedHeaders("POST", url, "{}", session.identity, ""),
+          timeout: 5000,
+          validateStatus: () => true,
+        });
+        absorbXUser(res.headers, session);
+        const data = parseJsonSafe(res.data);
+        if (data?.data?.token) {
+          session.token = String(data.data.token);
+          session.hostIndex = idx;
+          break;
+        }
+        if (session.token) {
+          session.hostIndex = idx;
+          break;
+        }
+      } catch {}
+    }
+
+    memorySession = session;
+    if (kvStore && session.token) {
+      try {
+        await kvStore.set(SESSION_CACHE_KEY, session);
+      } catch {}
+    }
+    return session;
+  })();
+
+  inflightSession = task;
+  try {
+    return await task;
+  } finally {
+    if (inflightSession === task) inflightSession = null;
   }
-  return session;
 }
 
 export async function mbRequest(
@@ -245,21 +260,22 @@ export async function mbRequest(
   path: string,
   bodyObj: any,
   providerContext: ProviderContext,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  timeoutMs = 5500
 ): Promise<any> {
   const { axios } = providerContext;
   const bodyStr = bodyObj != null ? JSON.stringify(bodyObj) : null;
 
   async function attempt(session: MBSession): Promise<{ data: any; authErr: boolean }> {
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const idx = (session.hostIndex + i) % HOST_POOL.length;
       const url = `${HOST_POOL[idx]}${path}`;
       try {
         const headers = buildSignedHeaders(method, url, bodyStr, session.identity, session.token);
         const res =
           method === "POST"
-            ? await axios.post(url, bodyStr, { headers, timeout: 8000, signal, validateStatus: () => true })
-            : await axios.get(url, { headers, timeout: 8000, signal, validateStatus: () => true });
+            ? await axios.post(url, bodyStr, { headers, timeout: timeoutMs, signal, validateStatus: () => true })
+            : await axios.get(url, { headers, timeout: timeoutMs, signal, validateStatus: () => true });
         absorbXUser(res.headers, session);
         if (res.status === 401) return { data: null, authErr: true };
         if (res.status < 200 || res.status >= 300) continue;
@@ -284,6 +300,68 @@ export async function mbRequest(
     res = await attempt(session);
   }
   return res.data;
+}
+
+export async function getMbTabOperating(
+  providerContext: ProviderContext,
+  signal?: AbortSignal
+): Promise<any[]> {
+  return cachedSingleflight(
+    "mb_tab_op_v1",
+    CATALOG_TTL,
+    async () => {
+      const res = await mbRequest("GET", "/wefeed-mobile-bff/tab-operating?page=1&tabId=0&version=", null, providerContext, signal, 5500);
+      return Array.isArray(res?.data?.items) ? res.data.items : [];
+    },
+    { kvStore: providerContext.kvStore, persist: true, shouldCache: (r) => Array.isArray(r) && r.length > 0 }
+  );
+}
+
+export async function getMbRankingList(
+  catType: string,
+  page: number,
+  providerContext: ProviderContext,
+  signal?: AbortSignal
+): Promise<any[]> {
+  return cachedSingleflight(
+    `mb_rank_${catType}_${page}`,
+    CATALOG_TTL,
+    async () => {
+      const res = await mbRequest(
+        "GET",
+        `/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=${encodeURIComponent(catType)}&page=${page}&perPage=20`,
+        null,
+        providerContext,
+        signal,
+        5500
+      );
+      return Array.isArray(res?.data?.subjects) ? res.data.subjects : [];
+    },
+    { kvStore: providerContext.kvStore, persist: page === 1, shouldCache: (r) => Array.isArray(r) && r.length > 0 }
+  );
+}
+
+export async function getMbSubjectDetail(
+  subjectId: string,
+  providerContext: ProviderContext,
+  signal?: AbortSignal
+): Promise<any> {
+  return cachedSingleflight(
+    `mb_det_${subjectId}`,
+    DETAIL_TTL,
+    async () => {
+      const res = await mbRequest(
+        "GET",
+        `/wefeed-mobile-bff/subject-api/get?subjectId=${encodeURIComponent(subjectId)}`,
+        null,
+        providerContext,
+        signal,
+        5000
+      );
+      return res?.data || null;
+    },
+    { shouldCache: (d) => Boolean(d && d.subjectId) }
+  );
 }
 
 export function isPlaceholderStream(url: string): boolean {

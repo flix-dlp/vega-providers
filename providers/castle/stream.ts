@@ -6,9 +6,9 @@ import {
   LANG,
   PLAYBACK_HEADERS,
   PKG,
-  castleGetDecrypted,
   castlePostDecrypted,
   extractDataBlock,
+  getCastleDetail,
 } from "./shared";
 import { mimeFromSubUrl, normalizeQualityDigits, parseJsonSafe, qualitySortValue } from "../extractors/http";
 
@@ -22,8 +22,18 @@ function formatSize(bytes: any): string {
   return `${Math.round(bytes / 1_000_000)} MB`;
 }
 
-function processVideoBlock(raw: any, label: string): Stream[] {
-  const out: Stream[] = [];
+function langPriority(label: string): number {
+  const l = label.toLowerCase();
+  if (l.includes("hindi")) return 100;
+  if (l.includes("dual") || l.includes("multi")) return 90;
+  if (l.includes("english")) return 80;
+  if (l.includes("tamil")) return 60;
+  if (l.includes("telugu")) return 55;
+  return 20;
+}
+
+function processVideoBlock(raw: any, langLabel: string): (Stream & { _lp: number })[] {
+  const out: (Stream & { _lp: number })[] = [];
   const block = extractDataBlock(raw);
   const mainUrl = String(block.videoUrl || "");
   if (!mainUrl) return out;
@@ -49,14 +59,18 @@ function processVideoBlock(raw: any, label: string): Stream[] {
     const isHls = /\.m3u8(?:$|[?#])/i.test(streamUrl);
     const quality = normalizeQualityDigits(v?.resolutionDescription || v?.resolution || "720");
     const size = formatSize(v?.size ?? block.size);
-    const serverName = `Castle ${label}${size ? ` (${size})` : ""}`.trim();
+    const tags = [langLabel, `${quality}p`, isHls ? "HLS" : "MP4"];
+    if (size) tags.push(size);
     out.push({
-      server: serverName,
+      server: `Castle [${langLabel}]${size ? ` (${size})` : ""}`,
       link: streamUrl,
       type: isHls ? "m3u8" : "mp4",
       quality,
+      tag: langLabel,
+      tags,
       headers: PLAYBACK_HEADERS,
       subtitles: subtitles.length > 0 ? subtitles : undefined,
+      _lp: langPriority(langLabel),
     });
   }
   return out;
@@ -100,17 +114,14 @@ export const getStream = async function ({
   isDownload?: boolean;
 }): Promise<Stream[]> {
   try {
-    let parsed = parseJsonSafe(link);
-    let movieId = parsed?.movieId ? String(parsed.movieId) : String(link || "").trim();
+    const parsed = parseJsonSafe(link);
+    const movieId = parsed?.movieId ? String(parsed.movieId) : String(link || "").trim();
     let episodeId = parsed?.episodeId ? String(parsed.episodeId) : "";
     let tracks: { id: string; name: string }[] = Array.isArray(parsed?.tracks) ? parsed.tracks : [];
 
     if (!episodeId && movieId) {
-      const detUrl =
-        `${CASTLE_BASE}/film-api/v1.9.9/movie?channel=${CHANNEL}&clientType=${CLIENT}` +
-        `&lang=${LANG}&movieId=${encodeURIComponent(movieId)}&packageName=${PKG}`;
-      const detDec = await castleGetDecrypted(detUrl, providerContext, signal);
-      const ep = extractDataBlock(detDec).episodes?.[0];
+      const det = await getCastleDetail(movieId, providerContext, signal);
+      const ep = det?.episodes?.[0];
       if (!ep || !ep.id) return [];
       episodeId = String(ep.id);
       tracks = Array.isArray(ep.tracks)
@@ -123,13 +134,18 @@ export const getStream = async function ({
         : [];
     }
 
-    let streams: Stream[] = [];
+    let streams: (Stream & { _lp: number })[] = [];
     if (tracks.length > 0) {
+      // Query top 4 prioritized language tracks in parallel so Hindi/English return instantly
+      const orderedTracks = tracks
+        .slice()
+        .sort((a, b) => langPriority(b.name) - langPriority(a.name))
+        .slice(0, 4);
       const results = await Promise.all(
-        tracks.map((t) =>
+        orderedTracks.map((t) =>
           fetchVideo(movieId, episodeId, t.id, providerContext, signal)
-            .then((r) => processVideoBlock(r, `[${t.name}]`))
-            .catch(() => [] as Stream[])
+            .then((r) => processVideoBlock(r, t.name))
+            .catch(() => [] as (Stream & { _lp: number })[])
         )
       );
       for (const list of results) streams.push(...list);
@@ -137,10 +153,9 @@ export const getStream = async function ({
 
     if (streams.length === 0) {
       const sharedRes = await fetchVideo(movieId, episodeId, undefined, providerContext, signal);
-      streams = processVideoBlock(sharedRes, "[Multi]");
+      streams = processVideoBlock(sharedRes, "Multi");
     }
 
-    // Dedup by URL
     const seen: Record<string, boolean> = {};
     const deduped = streams.filter((s) => {
       if (!s.link || seen[s.link]) return false;
@@ -158,10 +173,12 @@ export const getStream = async function ({
         const bHls = b.type === "m3u8" ? 1 : 0;
         if (aHls !== bHls) return bHls - aHls;
       }
-      return qualitySortValue(b.quality) - qualitySortValue(a.quality);
+      const qDiff = qualitySortValue(b.quality) - qualitySortValue(a.quality);
+      if (qDiff !== 0) return qDiff;
+      return b._lp - a._lp;
     });
 
-    return deduped;
+    return deduped.map(({ _lp, ...rest }) => rest);
   } catch (err) {
     console.error("[Castle] getStream error:", err);
     return [];

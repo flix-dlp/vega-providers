@@ -5,6 +5,7 @@ import {
   ensureSession,
   extractDetailPath,
   extractPolicyResource,
+  getMbSubjectDetail,
   isDummySubtitle,
   isPlaceholderStream,
   isPreviewStream,
@@ -109,6 +110,8 @@ function formatSubs(caps: any[], langLabel: string): TextTracks {
   return out;
 }
 
+let h5CooldownUntil = 0;
+
 async function fetchH5Play(
   subjectId: string,
   se: number,
@@ -117,39 +120,64 @@ async function fetchH5Play(
   providerContext: ProviderContext,
   signal?: AbortSignal
 ): Promise<any | null> {
-  if (!detailPath) return null;
+  if (!detailPath || Date.now() < h5CooldownUntil) return null;
   const session = await ensureSession(providerContext, false);
   if (!session.token) return null;
-  for (const host of H5_HOST_POOL) {
+
+  // Query H5 hosts in parallel with tight timeout so a dead mirror never stalls playback
+  const attempts = H5_HOST_POOL.map(async (host) => {
     const url =
       `${host}/wefeed-h5api-bff/subject/play?subjectId=${encodeURIComponent(subjectId)}` +
       `&se=${se}&ep=${ep}&detailPath=${encodeURIComponent(detailPath)}` +
       `&streamSignType=1&supportCodecs%5Bhevc%5D=1&supportCodecs%5Bh264%5D=1`;
-    try {
-      const res = await providerContext.axios.get(url, {
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
-          Referer: `${host}/movies/${detailPath}?id=${encodeURIComponent(subjectId)}&type=/movie/detail&lang=en`,
-          Accept: "application/json",
-          "x-client-info": '{"timezone":"Asia/Kolkata"}',
-          "x-request-lang": "en",
-          "x-vip-restrict": "0",
-          "x-no-high-risk-restrict": "0",
-          "x-source": "moviebox",
-          Authorization: `Bearer ${session.token}`,
+    const res = await providerContext.axios.get(url, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
+        Referer: `${host}/movies/${detailPath}?id=${encodeURIComponent(subjectId)}&type=/movie/detail&lang=en`,
+        Accept: "application/json",
+        "x-client-info": '{"timezone":"Asia/Kolkata"}',
+        "x-request-lang": "en",
+        "x-vip-restrict": "0",
+        "x-no-high-risk-restrict": "0",
+        "x-source": "moviebox",
+        Authorization: `Bearer ${session.token}`,
+      },
+      timeout: 3200,
+      signal,
+      validateStatus: () => true,
+    });
+    const parsed = parseJsonSafe(res.data);
+    if (parsed && parsed.code === 0 && parsed.data) {
+      return { ...parsed.data, mediaHost: host };
+    }
+    throw new Error("H5 miss");
+  });
+
+  return new Promise<any | null>((resolve) => {
+    let left = attempts.length;
+    let done = false;
+    if (!left) return resolve(null);
+    for (const p of attempts) {
+      p.then(
+        (val) => {
+          if (!done && val) {
+            done = true;
+            resolve(val);
+          } else if (--left === 0 && !done) {
+            h5CooldownUntil = Date.now() + 20_000;
+            resolve(null);
+          }
         },
-        timeout: 6500,
-        signal,
-        validateStatus: () => true,
-      });
-      const parsed = parseJsonSafe(res.data);
-      if (parsed && parsed.code === 0 && parsed.data) {
-        return { ...parsed.data, mediaHost: host };
-      }
-    } catch {}
-  }
-  return null;
+        () => {
+          if (--left === 0 && !done) {
+            h5CooldownUntil = Date.now() + 20_000;
+            resolve(null);
+          }
+        }
+      );
+    }
+  });
 }
 
 export const getStream = async function ({
@@ -172,14 +200,7 @@ export const getStream = async function ({
     const isMovie = se === 0 && ep === 0;
 
     const session = await ensureSession(providerContext, false);
-    const detRes = await mbRequest(
-      "GET",
-      `/wefeed-mobile-bff/subject-api/get?subjectId=${encodeURIComponent(primaryId)}`,
-      null,
-      providerContext,
-      signal
-    );
-    const primaryData = detRes?.data;
+    const primaryData = await getMbSubjectDetail(primaryId, providerContext, signal);
     if (!primaryData) return [];
 
     const dubs = prioritizeDubs(primaryData.dubs, primaryId, String(primaryData.language || ""));
@@ -191,20 +212,35 @@ export const getStream = async function ({
         const dubData =
           dub.id === primaryId
             ? primaryData
-            : (await mbRequest("GET", `/wefeed-mobile-bff/subject-api/get?subjectId=${encodeURIComponent(dub.id)}`, null, providerContext, signal))?.data;
+            : await getMbSubjectDetail(dub.id, providerContext, signal).catch(() => null);
         const detailPath = extractDetailPath(dubData);
 
         const [h5Data, playInfo, resList] = await Promise.all([
           fetchH5Play(dub.id, se, ep, detailPath, providerContext, signal).catch(() => null),
-          mbRequest("GET", `/wefeed-mobile-bff/subject-api/play-info/v2?subjectId=${encodeURIComponent(dub.id)}&se=${se}&ep=${ep}`, null, providerContext, signal).catch(() => null),
+          mbRequest(
+            "GET",
+            `/wefeed-mobile-bff/subject-api/play-info/v2?subjectId=${encodeURIComponent(dub.id)}&se=${se}&ep=${ep}`,
+            null,
+            providerContext,
+            signal,
+            3800
+          ).catch(() => null),
           isMovie
-            ? mbRequest("GET", `/wefeed-mobile-bff/subject-api/resource?subjectId=${encodeURIComponent(dub.id)}&page=1&perPage=20`, null, providerContext, signal).catch(() => null)
+            ? mbRequest(
+                "GET",
+                `/wefeed-mobile-bff/subject-api/resource?subjectId=${encodeURIComponent(dub.id)}&page=1&perPage=20`,
+                null,
+                providerContext,
+                signal,
+                3800
+              ).catch(() => null)
             : mbRequest(
                 "GET",
                 `/wefeed-mobile-bff/subject-api/resource/v2?subjectId=${encodeURIComponent(dub.id)}&page=1&perPage=20&all=0&startPosition=1&endPosition=1&pagerMode=2&resolution=0&se=${se}&epFrom=${ep}&epTo=${ep}&isVip=true`,
                 null,
                 providerContext,
-                signal
+                signal,
+                3800
               ).catch(() => null),
         ]);
 
@@ -336,7 +372,8 @@ export const getStream = async function ({
               `/wefeed-mobile-bff/subject-api/get-ext-captions?subjectId=${encodeURIComponent(dub.id)}&resourceId=${encodeURIComponent(firstCapId)}&episode=${ep}`,
               null,
               providerContext,
-              signal
+              signal,
+              3000
             );
             const list = capRes?.data?.extCaptions || capRes?.data?.captions || capRes?.data || [];
             if (Array.isArray(list)) subs = formatSubs(list, dub.label);
@@ -347,11 +384,15 @@ export const getStream = async function ({
           const pathKey = `${e.url.split("/")[2] || ""}:${e.url.replace(/^https?:\/\/[^/]+/, "").split("?")[0]}`;
           if (seenKeys[pathKey]) continue;
           seenKeys[pathKey] = true;
+          const tags = [dub.label, `${e.quality}p`, e.type.toUpperCase()];
+          if (e.size) tags.push(e.size);
           allStreams.push({
             server: `MovieBox ${dub.label}${e.size ? ` (${e.size})` : ""}${e.isPreview ? " [Preview]" : ""}`,
             link: e.url,
             type: e.type,
             quality: e.quality,
+            tag: dub.label,
+            tags,
             headers: Object.keys(e.headers).length > 0 ? e.headers : undefined,
             subtitles: subs.length > 0 ? subs : undefined,
             _preview: e.isPreview,

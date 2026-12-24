@@ -1,6 +1,7 @@
 import { ProviderContext } from "../types";
 import { aes128CbcDecryptBase64, base64DecodeBytes, utf8ToBytes } from "../extractors/crypto";
 import { parseJsonSafe } from "../extractors/http";
+import { cachedSingleflight } from "../extractors/cache";
 
 export const CASTLE_BASE = "https://api.hlowb.com";
 export const PKG = "com.external.castle";
@@ -9,6 +10,9 @@ export const CLIENT = "1";
 export const LANG = "en-US";
 const SEC_KEY_CACHE = "castle_sec_key_v1";
 const SEC_KEY_TTL = 6 * 60 * 60 * 1000;
+const HOME_CACHE = "castle_home_v1";
+const HOME_TTL = 10 * 60 * 1000;
+const DETAIL_TTL = 10 * 60 * 1000;
 
 export const API_HEADERS: Record<string, string> = {
   "User-Agent": "okhttp/4.9.3",
@@ -62,27 +66,20 @@ export async function getSecurityKey(
   forceRefresh = false
 ): Promise<string> {
   const { axios, kvStore } = providerContext;
-  if (!forceRefresh && kvStore) {
-    try {
-      const cached = await kvStore.get<{ key: string; ts: number }>(SEC_KEY_CACHE);
-      if (cached && cached.key && Date.now() - cached.ts < SEC_KEY_TTL) {
-        return cached.key;
+  return cachedSingleflight(
+    SEC_KEY_CACHE,
+    SEC_KEY_TTL,
+    async () => {
+      const url = `${CASTLE_BASE}/v0.1/system/getSecurityKey/1?channel=${CHANNEL}&clientType=${CLIENT}&lang=${LANG}`;
+      const res = await axios.get(url, { headers: API_HEADERS, timeout: 7000 });
+      const json = parseJsonSafe(res.data);
+      if (!json || json.code !== 200 || !json.data) {
+        throw new Error("Castle security key error");
       }
-    } catch {}
-  }
-  const url = `${CASTLE_BASE}/v0.1/system/getSecurityKey/1?channel=${CHANNEL}&clientType=${CLIENT}&lang=${LANG}`;
-  const res = await axios.get(url, { headers: API_HEADERS, timeout: 10000 });
-  const json = parseJsonSafe(res.data);
-  if (!json || json.code !== 200 || !json.data) {
-    throw new Error("Castle security key error");
-  }
-  const key = String(json.data);
-  if (kvStore) {
-    try {
-      await kvStore.set(SEC_KEY_CACHE, { key, ts: Date.now() });
-    } catch {}
-  }
-  return key;
+      return String(json.data);
+    },
+    { kvStore, persist: true, force: forceRefresh, shouldCache: (k) => Boolean(k) }
+  );
 }
 
 export async function castleGetDecrypted(
@@ -94,7 +91,7 @@ export async function castleGetDecrypted(
   let secKey = await getSecurityKey(providerContext, false);
   const res = await axios.get(url, {
     headers: API_HEADERS,
-    timeout: 12000,
+    timeout: 8000,
     signal,
     transformResponse: [(d: any) => d],
   });
@@ -104,7 +101,7 @@ export async function castleGetDecrypted(
     secKey = await getSecurityKey(providerContext, true);
     const retry = await axios.get(url, {
       headers: API_HEADERS,
-      timeout: 12000,
+      timeout: 8000,
       signal,
       transformResponse: [(d: any) => d],
     });
@@ -123,7 +120,7 @@ export async function castlePostDecrypted(
   const headers = { ...API_HEADERS, "Content-Type": "application/json" };
   const res = await axios.post(url, body, {
     headers,
-    timeout: 12000,
+    timeout: 8000,
     signal,
     transformResponse: [(d: any) => d],
   });
@@ -133,12 +130,48 @@ export async function castlePostDecrypted(
     secKey = await getSecurityKey(providerContext, true);
     const retry = await axios.post(url, body, {
       headers,
-      timeout: 12000,
+      timeout: 8000,
       signal,
       transformResponse: [(d: any) => d],
     });
     return decryptCastle(extractCipher(retry.data), secKey);
   }
+}
+
+export async function getCastleHomeRows(
+  providerContext: ProviderContext,
+  signal?: AbortSignal
+): Promise<any[]> {
+  return cachedSingleflight(
+    HOME_CACHE,
+    HOME_TTL,
+    async () => {
+      const url = `${CASTLE_BASE}/film-api/v0.1/category/home?channel=${CHANNEL}&clientType=${CLIENT}&lang=${LANG}&packageName=${PKG}&mode=1&locationId=1001&page=1&size=25`;
+      const dec = await castleGetDecrypted(url, providerContext, signal);
+      const rows = extractDataBlock(dec).rows;
+      return Array.isArray(rows) ? rows : [];
+    },
+    { kvStore: providerContext.kvStore, persist: true, shouldCache: (r) => Array.isArray(r) && r.length > 0 }
+  );
+}
+
+export async function getCastleDetail(
+  movieId: string,
+  providerContext: ProviderContext,
+  signal?: AbortSignal
+): Promise<any> {
+  return cachedSingleflight(
+    `castle_det_${movieId}`,
+    DETAIL_TTL,
+    async () => {
+      const url =
+        `${CASTLE_BASE}/film-api/v1.9.9/movie?channel=${CHANNEL}&clientType=${CLIENT}` +
+        `&lang=${LANG}&movieId=${encodeURIComponent(movieId)}&packageName=${PKG}`;
+      const dec = await castleGetDecrypted(url, providerContext, signal);
+      return extractDataBlock(dec);
+    },
+    { shouldCache: (d) => Boolean(d && (d.id || d.title)) }
+  );
 }
 
 export function isAdultCastleItem(row: any): boolean {

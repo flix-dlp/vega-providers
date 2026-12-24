@@ -1,6 +1,9 @@
 import { Post, ProviderContext } from "../types";
 import { CINEMETA_BASE, UA } from "./shared";
 import { parseJsonSafe } from "../extractors/http";
+import { cachedSingleflight } from "../extractors/cache";
+
+const CATALOG_TTL = 10 * 60 * 1000;
 
 function metasToPosts(metas: any[]): Post[] {
   const out: Post[] = [];
@@ -11,11 +14,13 @@ function metasToPosts(metas: any[]): Post[] {
     const key = `${type}|${m.id}`;
     if (seen[key]) continue;
     seen[key] = true;
-    out.push({
+    const post: Post = {
       title: String(m.name) + (m.year ? ` (${String(m.year).slice(0, 4)})` : ""),
       link: key,
       image: String(m.poster || `https://images.metahub.space/poster/medium/${m.id}/img`),
-    });
+    };
+    if (m.imdbRating) post.cornerTag = `★ ${String(m.imdbRating)}`;
+    out.push(post);
   }
   return out;
 }
@@ -35,24 +40,20 @@ export const getSearchPosts = async function ({
     const q = String(searchQuery || "").trim();
     if (!q) return [];
     const encoded = encodeURIComponent(q);
-    const [moviesRes, seriesRes] = await Promise.all([
-      providerContext.axios
-        .get(`${CINEMETA_BASE}/catalog/movie/top/search=${encoded}.json`, {
-          headers: { "User-Agent": UA },
-          timeout: 8000,
-          signal,
-        })
-        .catch(() => null),
-      providerContext.axios
-        .get(`${CINEMETA_BASE}/catalog/series/top/search=${encoded}.json`, {
-          headers: { "User-Agent": UA },
-          timeout: 8000,
-          signal,
-        })
-        .catch(() => null),
+    const [moviesRes, seriesRes] = await Promise.allSettled([
+      providerContext.axios.get(`${CINEMETA_BASE}/catalog/movie/top/search=${encoded}.json`, {
+        headers: { "User-Agent": UA },
+        timeout: 5500,
+        signal,
+      }),
+      providerContext.axios.get(`${CINEMETA_BASE}/catalog/series/top/search=${encoded}.json`, {
+        headers: { "User-Agent": UA },
+        timeout: 5500,
+        signal,
+      }),
     ]);
-    const movies = parseJsonSafe(moviesRes?.data)?.metas || [];
-    const series = parseJsonSafe(seriesRes?.data)?.metas || [];
+    const movies = moviesRes.status === "fulfilled" ? parseJsonSafe(moviesRes.value?.data)?.metas || [] : [];
+    const series = seriesRes.status === "fulfilled" ? parseJsonSafe(seriesRes.value?.data)?.metas || [] : [];
     return metasToPosts([...movies, ...series]);
   } catch (err) {
     console.error("[111477] getSearchPosts error:", err);
@@ -78,15 +79,24 @@ export const getPosts = async function ({
     const skip = (p - 1) * 50;
     const url =
       skip > 0
-        ? `${CINEMETA_BASE}/catalog/${f}&skip=${skip}.json`
+        ? !f.includes("=")
+          ? `${CINEMETA_BASE}/catalog/${f}/skip=${skip}.json`
+          : `${CINEMETA_BASE}/catalog/${f}&skip=${skip}.json`
         : `${CINEMETA_BASE}/catalog/${f}.json`;
-    const fixedUrl = !f.includes("=") && skip > 0 ? `${CINEMETA_BASE}/catalog/${f}/skip=${skip}.json` : url;
-    const res = await providerContext.axios.get(fixedUrl, {
-      headers: { "User-Agent": UA },
-      timeout: 9000,
-      signal,
-    });
-    const metas = parseJsonSafe(res.data)?.metas || [];
+
+    const metas = await cachedSingleflight(
+      `cm_cat_${f}_${p}`,
+      CATALOG_TTL,
+      async () => {
+        const res = await providerContext.axios.get(url, {
+          headers: { "User-Agent": UA },
+          timeout: 6000,
+          signal,
+        });
+        return parseJsonSafe(res.data)?.metas || [];
+      },
+      { kvStore: providerContext.kvStore, persist: p === 1, shouldCache: (m) => Array.isArray(m) && m.length > 0 }
+    );
     return metasToPosts(metas);
   } catch (err) {
     console.error("[111477] getPosts error:", err);

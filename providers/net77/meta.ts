@@ -1,5 +1,5 @@
 import { Info, Link, ProviderContext } from "../types";
-import { decodeLink, encodeLink, net77GetJson, resolvePosterUrl } from "./shared";
+import { decodeLink, encodeLink, getNet77PostCached, resolvePosterUrl } from "./shared";
 
 export const getMeta = async function ({
   link,
@@ -9,7 +9,7 @@ export const getMeta = async function ({
   providerContext: ProviderContext;
 }): Promise<Info> {
   const { ott, id } = decodeLink(link);
-  const { data: post } = await net77GetJson(`/newtv/post.php?id=${encodeURIComponent(id)}`, ott, providerContext);
+  const post = await getNet77PostCached(ott, id, providerContext);
 
   const title = String(post?.title || post?.title_name || post?.t || "Unknown");
   const synopsis = String(post?.desc || post?.d || "");

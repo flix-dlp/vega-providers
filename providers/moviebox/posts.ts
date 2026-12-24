@@ -1,5 +1,5 @@
 import { Post, ProviderContext } from "../types";
-import { mbRequest } from "./shared";
+import { getMbRankingList, getMbTabOperating, mbRequest } from "./shared";
 
 function subjectsToPosts(list: any[]): Post[] {
   const out: Post[] = [];
@@ -9,12 +9,16 @@ function subjectsToPosts(list: any[]): Post[] {
     const id = String(s.subjectId);
     if (seen[id]) continue;
     seen[id] = true;
-    const img = String(s.cover?.url || s.stills?.url || "");
-    out.push({
+    const post: Post = {
       title: String(s.title),
       link: id,
-      image: img,
-    });
+      image: String(s.cover?.url || s.stills?.url || ""),
+    };
+    if (s.imdbRatingValue && Number(s.imdbRatingValue) > 0) {
+      post.cornerTag = `★ ${String(s.imdbRatingValue)}`;
+    }
+    if (s.corner) post.tag = String(s.corner);
+    out.push(post);
   }
   return out;
 }
@@ -40,7 +44,8 @@ export const getSearchPosts = async function ({
       "/wefeed-mobile-bff/subject-api/search",
       { keyword: q, page: p, perPage: 20, subjectType: 0 },
       providerContext,
-      signal
+      signal,
+      5000
     );
     const items = res?.data?.items || res?.data?.list || [];
     if (Array.isArray(items) && items.length > 0) return subjectsToPosts(items);
@@ -50,7 +55,8 @@ export const getSearchPosts = async function ({
       "/wefeed-mobile-bff/subject-api/search/v2",
       { page: p, perPage: 20, keyword: q, restrictKid: 0 },
       providerContext,
-      signal
+      signal,
+      5000
     );
     const groups = Array.isArray(resV2?.data?.results) ? resV2.data.results : [];
     const merged: any[] = [];
@@ -93,27 +99,14 @@ export const getPosts = async function ({
 
     if (f.startsWith("rank:")) {
       const catType = f.slice("rank:".length).trim();
-      const res = await mbRequest(
-        "GET",
-        `/wefeed-mobile-bff/tab/ranking-list?tabId=0&categoryType=${encodeURIComponent(catType)}&page=${p}&perPage=20`,
-        null,
-        providerContext,
-        signal
-      );
-      return subjectsToPosts(res?.data?.subjects || []);
+      const subjects = await getMbRankingList(catType, p, providerContext, signal);
+      return subjectsToPosts(subjects);
     }
 
     if (f.startsWith("tab:")) {
       if (p > 1) return [];
       const wanted = f.slice("tab:".length).toLowerCase().trim();
-      const res = await mbRequest(
-        "GET",
-        "/wefeed-mobile-bff/tab-operating?page=1&tabId=0&version=",
-        null,
-        providerContext,
-        signal
-      );
-      const items: any[] = Array.isArray(res?.data?.items) ? res.data.items : [];
+      const items = await getMbTabOperating(providerContext, signal);
       const match = items.find(
         (it) =>
           it &&

@@ -1,14 +1,5 @@
 import { Info, Link, ProviderContext } from "../types";
-import {
-  CASTLE_BASE,
-  CHANNEL,
-  CLIENT,
-  LANG,
-  PKG,
-  castleGetDecrypted,
-  extractDataBlock,
-  pickCastleImage,
-} from "./shared";
+import { getCastleDetail, pickCastleImage } from "./shared";
 
 export const getMeta = async function ({
   link,
@@ -18,11 +9,7 @@ export const getMeta = async function ({
   providerContext: ProviderContext;
 }): Promise<Info> {
   const movieId = String(link || "").trim();
-  const url =
-    `${CASTLE_BASE}/film-api/v1.9.9/movie?channel=${CHANNEL}&clientType=${CLIENT}` +
-    `&lang=${LANG}&movieId=${encodeURIComponent(movieId)}&packageName=${PKG}`;
-  const dec = await castleGetDecrypted(url, providerContext);
-  const det = extractDataBlock(dec);
+  const det = await getCastleDetail(movieId, providerContext);
 
   const title = String(det.title || det.originalTitle || "Unknown");
   const synopsis = String(det.briefIntroduction || "");
@@ -61,7 +48,7 @@ export const getMeta = async function ({
       quality: String(det.indiaResolutionLabel || det.resolution || "1080p"),
       directLinks: [
         {
-          title: title,
+          title,
           link: payload,
           type: "movie",
         },
