@@ -5,12 +5,14 @@ import {
   detailPath,
   encodeLink,
   getProviderBaseUrl,
+  MovieBoxDetail,
   MovieBoxDub,
   MovieBoxResource,
   MovieBoxSubject,
   parseNuxtDetail,
   posterUrl,
 } from "./utils";
+import { getDetailH5 } from "./webApi";
 
 function buildPlaybackLink(
   subject: MovieBoxSubject,
@@ -70,26 +72,35 @@ export const getMeta = async function ({
 }): Promise<Info> {
   try {
     const baseUrl = await getProviderBaseUrl();
-    const pageUrl = absoluteUrl(baseUrl, `/moviesDetail/${detailPath(link)}`);
+    const slug = detailPath(link).split(/[?#]/)[0].replace(/\/+$/, "");
+    const pageUrl = absoluteUrl(baseUrl, `/moviesDetail/${slug}`);
     const ua =
       providerContext?.commonHeaders?.["User-Agent"] ||
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-    const response = await providerContext.axios.get(pageUrl, {
-      headers: {
-        Cookie: "token=",
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        Referer: `${baseUrl}/`,
-        "User-Agent": ua,
-      },
-      timeout: 15000,
-      validateStatus: () => true,
-    });
-    if (response.status < 200 || response.status >= 300) {
-      throw new Error(`HTTP ${response.status} | URL ${pageUrl}`);
-    }
 
-    const html = typeof response.data === "string" ? response.data : String(response.data || "");
-    const detail = parseNuxtDetail(html, providerContext.cheerio);
+    let detail: MovieBoxDetail | null = await getDetailH5(slug, undefined, {
+      userAgent: ua,
+      providerContext,
+    });
+
+    if (!detail) {
+      const response = await providerContext.axios.get(pageUrl, {
+        headers: {
+          Cookie: "token=",
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          Referer: `${baseUrl}/`,
+          "User-Agent": ua,
+        },
+        timeout: 15000,
+        validateStatus: () => true,
+      });
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(`HTTP ${response.status} | URL ${pageUrl}`);
+      }
+
+      const html = typeof response.data === "string" ? response.data : String(response.data || "");
+      detail = parseNuxtDetail(html, providerContext.cheerio);
+    }
     if (!detail) throw new Error("MovieBox Web detail data was not found");
 
     const { subject, resource } = detail;

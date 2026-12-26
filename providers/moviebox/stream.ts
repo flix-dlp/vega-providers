@@ -7,6 +7,13 @@ import {
   parseNuxtDetail,
 } from "./utils";
 import { fetchPlayV2 } from "./playCrypto";
+import {
+  baseMediaUrl,
+  fetchTvBffFallback,
+  getDetailH5,
+  H5_API_BASE,
+  isUsableMovieBoxStream,
+} from "./webApi";
 
 type PlayStream = {
   format?: string;
@@ -14,8 +21,11 @@ type PlayStream = {
   url?: string;
   resolutions?: string;
   vipLocked?: boolean;
+  drm?: any;
+  duration?: number;
   signCookie?: string;
   signHeaderKey?: string;
+  isSameUrlMultiRes?: boolean;
 };
 
 // DASH sources carry a per-stream token the website player adds as a request
@@ -85,6 +95,48 @@ function mapCaptions(captions: Caption[]): TextTracks {
     }));
 }
 
+async function getCaptionsFromBase(
+  apiBase: string,
+  playback: ReturnType<typeof decodeLink>,
+  stream: PlayStream,
+  referer: string,
+  userAgent: string,
+  providerContext?: ProviderContext,
+  signal?: AbortSignal,
+): Promise<TextTracks> {
+  const qs = [
+    `format=${encodeURIComponent(stream.format || "")}`,
+    `id=${encodeURIComponent(stream.id || "")}`,
+    `subjectId=${encodeURIComponent(playback.subjectId)}`,
+    `detailPath=${encodeURIComponent(playback.detailPath)}`,
+  ].join("&");
+  const url = absoluteUrl(
+    apiBase,
+    `/wefeed-h5api-bff/subject/caption?${qs}`,
+  );
+  const headers = { ...requestHeaders, "User-Agent": userAgent, Referer: referer };
+
+  if (providerContext?.axios) {
+    const res = await providerContext.axios.get(url, {
+      headers,
+      signal,
+      timeout: 10000,
+      validateStatus: () => true,
+    });
+    if (res.status >= 200 && res.status < 300) {
+      const parsed = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+      return mapCaptions(parsed?.data?.captions || []);
+    }
+    return [];
+  }
+
+  const response = await fetch(url, { headers, signal });
+  if (!response.ok) return [];
+
+  const data = await response.json();
+  return mapCaptions(data?.data?.captions || []);
+}
+
 async function getCaptions(
   baseUrl: string,
   playback: ReturnType<typeof decodeLink>,
@@ -96,44 +148,31 @@ async function getCaptions(
 ): Promise<TextTracks> {
   try {
     if (!stream.id || !stream.format) return [];
-
-    const qs = [
-      `format=${encodeURIComponent(stream.format)}`,
-      `id=${encodeURIComponent(stream.id)}`,
-      `subjectId=${encodeURIComponent(playback.subjectId)}`,
-      `detailPath=${encodeURIComponent(playback.detailPath)}`,
-    ].join("&");
-    const url = absoluteUrl(
+    const primary = await getCaptionsFromBase(
       baseUrl,
-      `/wefeed-h5api-bff/subject/caption?${qs}`,
+      playback,
+      stream,
+      referer,
+      userAgent,
+      providerContext,
+      signal,
     );
-    const headers = { ...requestHeaders, "User-Agent": userAgent, Referer: referer };
-
-    if (providerContext?.axios) {
-      const res = await providerContext.axios.get(url, {
-        headers,
-        signal,
-        timeout: 10000,
-        validateStatus: () => true,
-      });
-      if (res.status >= 200 && res.status < 300) {
-        const parsed = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
-        return mapCaptions(parsed?.data?.captions || []);
-      }
-      return [];
-    }
-
-    const response = await fetch(url, { headers, signal });
-    if (!response.ok) return [];
-
-    const data = await response.json();
-    return mapCaptions(data?.data?.captions || []);
+    if (primary.length > 0 || baseUrl === H5_API_BASE) return primary;
+    return await getCaptionsFromBase(
+      H5_API_BASE,
+      playback,
+      stream,
+      referer,
+      userAgent,
+      providerContext,
+      signal,
+    );
   } catch {
     return [];
   }
 }
 
-function hasPlayableStreams(result: any): boolean {
+function hasPlayableStreams(result: any, isSeries = false): boolean {
   if (!result || result.noContent || result.code !== 0 || result.data?.hasResource === false) {
     return false;
   }
@@ -142,7 +181,7 @@ function hasPlayableStreams(result: any): boolean {
     ...(result.data?.hls || []),
     ...(result.data?.dash || []),
   ] as PlayStream[];
-  return sources.some((s) => Boolean(s?.url && !s?.vipLocked));
+  return sources.some((s) => isUsableMovieBoxStream(s, isSeries));
 }
 
 class MovieBoxPlaybackLimitError extends Error {}
@@ -226,6 +265,22 @@ export const getStream = async function ({
 
     if (!playback.subjectId && playback.detailPath) {
       try {
+        const jsonDetail = await getDetailH5(playback.detailPath, undefined, {
+          userAgent,
+          providerContext,
+          signal,
+        });
+        if (jsonDetail?.subject?.subjectId) {
+          playback.subjectId = jsonDetail.subject.subjectId;
+          if (!playback.fallbackSubjectId) {
+            playback.fallbackSubjectId = jsonDetail.subject.subjectId;
+          }
+        }
+      } catch {}
+    }
+
+    if (!playback.subjectId && playback.detailPath) {
+      try {
         const detailUrl = absoluteUrl(baseUrl, `/moviesDetail/${playback.detailPath}`);
         const res = await providerContext.axios.get(detailUrl, {
           headers: {
@@ -290,18 +345,44 @@ export const getStream = async function ({
       playParams.push(["ep", String(episodeNumber)]);
     }
 
-    let playResult = await fetchPlayData(
-      baseUrl,
-      playParams,
-      referer,
-      userAgent,
-      providerContext,
-      signal,
-    );
+    let limitError: MovieBoxPlaybackLimitError | null = null;
+    let playResult: any = null;
+    try {
+      playResult = await fetchPlayData(
+        baseUrl,
+        playParams,
+        referer,
+        userAgent,
+        providerContext,
+        signal,
+      );
+    } catch (err) {
+      if (err instanceof MovieBoxPlaybackLimitError) limitError = err;
+      else throw err;
+    }
+
+    if (!hasPlayableStreams(playResult, isSeries) && baseUrl !== H5_API_BASE) {
+      try {
+        const h5Result = await fetchPlayData(
+          H5_API_BASE,
+          playParams,
+          referer,
+          userAgent,
+          providerContext,
+          signal,
+        );
+        if (hasPlayableStreams(h5Result, isSeries)) {
+          playResult = h5Result;
+        }
+      } catch (err) {
+        if (err instanceof MovieBoxPlaybackLimitError) limitError = limitError || err;
+        else throw err;
+      }
+    }
 
     // If no playable streams found and fallback subjectId/detailPath is available, try fallback
     if (
-      !hasPlayableStreams(playResult) &&
+      !hasPlayableStreams(playResult, isSeries) &&
       (playback.fallbackSubjectId || playback.fallbackDetailPath)
     ) {
       const fbSubjectId = playback.fallbackSubjectId || playback.subjectId;
@@ -325,74 +406,116 @@ export const getStream = async function ({
         baseUrl,
         `/movies/${fbDetailPath}?${toQuery(fbWatchParams)}`,
       );
-      const fbResult = await fetchPlayData(
-        baseUrl,
-        fbParams,
-        fbReferer,
-        userAgent,
-        providerContext,
-        signal,
-      );
-      if (hasPlayableStreams(fbResult)) {
-        playResult = fbResult;
+      try {
+        let fbResult = await fetchPlayData(
+          baseUrl,
+          fbParams,
+          fbReferer,
+          userAgent,
+          providerContext,
+          signal,
+        );
+        if (!hasPlayableStreams(fbResult, isSeries) && baseUrl !== H5_API_BASE) {
+          const fbH5 = await fetchPlayData(
+            H5_API_BASE,
+            fbParams,
+            fbReferer,
+            userAgent,
+            providerContext,
+            signal,
+          );
+          if (hasPlayableStreams(fbH5, isSeries)) fbResult = fbH5;
+        }
+        if (hasPlayableStreams(fbResult, isSeries)) {
+          playResult = fbResult;
+        }
+      } catch (err) {
+        if (err instanceof MovieBoxPlaybackLimitError) limitError = limitError || err;
+        else throw err;
       }
     }
 
     // If still no playable streams, try without se/ep
-    if (!hasPlayableStreams(playResult)) {
+    if (!hasPlayableStreams(playResult, isSeries)) {
       const cleanParams: Array<[string, string]> = [
         ["subjectId", playback.subjectId],
         ["detailPath", playback.detailPath],
       ];
-      const cleanResult = await fetchPlayData(
-        baseUrl,
-        cleanParams,
-        referer,
-        userAgent,
-        providerContext,
-        signal,
-      );
-      if (hasPlayableStreams(cleanResult)) {
-        playResult = cleanResult;
+      try {
+        const cleanResult = await fetchPlayData(
+          baseUrl,
+          cleanParams,
+          referer,
+          userAgent,
+          providerContext,
+          signal,
+        );
+        if (hasPlayableStreams(cleanResult, isSeries)) {
+          playResult = cleanResult;
+        }
+      } catch (err) {
+        if (err instanceof MovieBoxPlaybackLimitError) limitError = limitError || err;
+        else throw err;
       }
     }
 
-    if (
-      !playResult ||
-      playResult.noContent ||
-      playResult.data?.hasResource === false
-    ) {
+    let availableSources: PlayStream[] = [];
+    if (hasPlayableStreams(playResult, isSeries)) {
+      const playData = playResult.data;
+      const sources = [
+        ...(playData.streams || []),
+        ...(playData.hls || []),
+        ...(playData.dash || []),
+      ] as PlayStream[];
+      const seenBase = new Set<string>();
+      for (const source of sources) {
+        if (!isUsableMovieBoxStream(source, isSeries)) continue;
+        const base = baseMediaUrl(source.url || "");
+        if (!base || seenBase.has(base)) continue;
+        seenBase.add(base);
+        availableSources.push(source);
+      }
+    }
+
+    // Last-resort TV BFF fallback when play/v2 fails or only returns previews/trap clips
+    if (!availableSources.length) {
+      const tvSources = await fetchTvBffFallback(
+        playback.subjectId,
+        seasonNumber,
+        episodeNumber,
+        isSeries,
+        providerContext,
+        signal,
+      );
+      if (!tvSources.length && playback.fallbackSubjectId && playback.fallbackSubjectId !== playback.subjectId) {
+        const fbTv = await fetchTvBffFallback(
+          playback.fallbackSubjectId,
+          seasonNumber,
+          episodeNumber,
+          isSeries,
+          providerContext,
+          signal,
+        );
+        availableSources.push(...fbTv);
+      } else {
+        availableSources.push(...tvSources);
+      }
+    }
+
+    if (!availableSources.length) {
+      if (limitError) throw limitError;
       console.warn("[movieBoxWeb] No playable resource found for:", playback.detailPath);
       return [];
     }
-
-    if (playResult.code !== 0) {
-      throw new Error(
-        playResult.message || `MovieBox Web play API code ${playResult.code}`,
-      );
-    }
-
-    const playData = playResult.data;
-    if (!playData) return [];
-
-    const sources = [
-      ...(playData.streams || []),
-      ...(playData.hls || []),
-      ...(playData.dash || []),
-    ] as PlayStream[];
-    const nonVipSources = sources.filter((source) => source.url && !source.vipLocked);
-    const fullSources = nonVipSources.filter((s: any) => !/\/preview\//i.test(String(s.url || "")) && (isSeries || !s.duration || Number(s.duration) > 960));
-    const availableSources = fullSources;
-    if (!availableSources.length) return [];
 
     console.log("MovieBox Web stream sources", availableSources);
     const streams = await Promise.all(
       availableSources.map(async (source) => ({
         server:
-          `${playback.language} ${source.resolutions || source.format || ""}`.trim(),
+          `${playback.language} ${source.isSameUrlMultiRes ? "Auto" : (source.resolutions || source.format || "")}`.trim(),
         link: source.url || "",
         type: getStreamType(source.format, source.url),
-        quality: getQuality(source.resolutions),
+        quality: source.isSameUrlMultiRes ? undefined : getQuality(source.resolutions),
         subtitles: await getCaptions(
           baseUrl,
           playback,

@@ -1,5 +1,6 @@
 import { Post, PostPreview, ProviderContext } from "../types";
 import { absoluteUrl, getProviderBaseUrl, parseNuxtData, posterUrl } from "./utils";
+import { searchSubjectsH5 } from "./webApi";
 
 type SubjectPreview = {
   detailPath?: string;
@@ -253,9 +254,28 @@ export const getSearchPosts = async function ({
   signal: AbortSignal;
   providerContext: ProviderContext;
 }): Promise<Post[]> {
-  if (page > 1 || !searchQuery.trim()) return [];
+  const query = searchQuery.trim();
+  if (page > 1 || !query) return [];
+  const ua = providerContext?.commonHeaders?.["User-Agent"] || defaultUserAgent;
+  const h5Items = await searchSubjectsH5(query, {
+    perPage: 24,
+    subjectType: 0,
+    userAgent: ua,
+    providerContext,
+    signal,
+  });
+  const mappedH5 = mapSubjects(
+    h5Items.map((subject) => ({
+      detailPath: subject.detailPath,
+      title: subject.title,
+      coverUrl: subject.cover?.url,
+      hasResource: subject.hasResource,
+      preview: trailerPreview(subject.trailer),
+    })),
+  );
+  if (mappedH5.length > 0) return mappedH5;
   return fetchPosts(
-    `/web/searchResult?keyword=${encodeURIComponent(searchQuery.trim())}`,
+    `/web/searchResult?keyword=${encodeURIComponent(query)}`,
     signal,
     providerContext,
   );
