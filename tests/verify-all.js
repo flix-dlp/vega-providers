@@ -34,6 +34,7 @@ function makeContext() {
     openWebView: async () => {
       throw new Error("openWebView not available in CLI test");
     },
+    getCookies: async () => ({}),
   };
 }
 
@@ -71,11 +72,38 @@ function checkNoTmdbInDist() {
 const SEARCH_QUERIES = {
   castle: "Interstellar",
   net77: "Stranger",
-  moviebox: "Interstellar",
+  moviebox: "Dune",
   anifam: "Naruto",
   histream: "Interstellar",
   p111477: "Interstellar",
+  vega: "Interstellar",
+  drive: "Interstellar",
+  "4khdhub": "Interstellar",
+  moviezwap: "Interstellar",
+  gokuHD: "Naruto",
+  autoEmbed: "Interstellar",
+  dramacool: "Squid Game",
+  kissKh: "Squid Game",
+  rareanimes: "Naruto",
+  animesalt: "Naruto",
+  animeworld: "Naruto",
+  anikoto: "Naruto",
+  kickAssAnime: "Naruto",
+  aniDream: "Naruto",
+  piratexplay: "Naruto",
+  kartoons2: "Shinchan",
+  internetArchive: "night of the living dead",
+  youtube: "music",
+  torrentio: "Interstellar",
+  animesub: "Naruto",
+  liveTv: "",
 };
+
+const withTimeout = (p, ms, label) =>
+  Promise.race([
+    p,
+    new Promise((_, rej) => setTimeout(() => rej(new Error(`timeout after ${ms}ms (${label})`)), ms)),
+  ]);
 
 async function verifyProvider(entry) {
   const value = entry.value;
@@ -91,41 +119,48 @@ async function verifyProvider(entry) {
   const epPath = path.join(distDir, "episodes.js");
   const epMod = fs.existsSync(epPath) ? require(epPath) : null;
 
-  const catalog = catMod.catalog || [];
+  const catalog = typeof catMod.catalog === "function"
+    ? await withTimeout(catMod.catalog({ providerContext: ctx }), 10000, "catalog")
+    : (catMod.catalog || []);
   console.log(`catalog: ${catalog.length} rows, genres: ${(catMod.genres || []).length}`);
 
   let ok = true;
   // 1. getPosts
-  const posts = await postsMod.getPosts({
+  const posts = await withTimeout(postsMod.getPosts({
     filter: catalog[0].filter,
     page: 1,
     providerValue: value,
     signal: ac.signal,
     providerContext: ctx,
-  });
+  }), 15000, "getPosts");
   console.log(`getPosts(${catalog[0].filter}): ${posts.length} items` + (posts[0] ? ` -> "${posts[0].title}"` : ""));
   if (posts.length === 0) ok = false;
 
   // 2. getSearchPosts
-  const q = SEARCH_QUERIES[value] || "Interstellar";
-  const searchPosts = await postsMod.getSearchPosts({
-    searchQuery: q,
-    page: 1,
-    providerValue: value,
-    signal: ac.signal,
-    providerContext: ctx,
-  });
-  console.log(`getSearchPosts("${q}"): ${searchPosts.length} items` + (searchPosts[0] ? ` -> "${searchPosts[0].title}"` : ""));
-  if (searchPosts.length === 0) ok = false;
+  const q = value in SEARCH_QUERIES ? SEARCH_QUERIES[value] : "Interstellar";
+  const searchPosts = q
+    ? await withTimeout(postsMod.getSearchPosts({
+        searchQuery: q,
+        page: 1,
+        providerValue: value,
+        signal: ac.signal,
+        providerContext: ctx,
+      }), 15000, "getSearchPosts")
+    : [];
+  if (q) {
+    console.log(`getSearchPosts("${q}"): ${searchPosts.length} items` + (searchPosts[0] ? ` -> "${searchPosts[0].title}"` : ""));
+    if (searchPosts.length === 0) ok = false;
+  }
 
   // 3. getMeta on first search result (or first home post)
   const targetPost = searchPosts[0] || posts[0];
   if (!targetPost) return { value, ok: false, reason: "no posts" };
 
-  const meta = await metaMod.getMeta({
+  const meta = await withTimeout(metaMod.getMeta({
     link: targetPost.link,
+    provider: value,
     providerContext: ctx,
-  });
+  }), 20000, "getMeta");
   console.log(`getMeta("${targetPost.title}"): type=${meta.type}, links=${meta.linkList?.length || 0}, imdb=${meta.imdbId || "-"}, isAnime=${Boolean(meta.isAnime)}`);
   if (!meta || !meta.title || !Array.isArray(meta.linkList) || meta.linkList.length === 0) {
     return { value, ok: false, reason: "empty meta linkList" };

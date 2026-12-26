@@ -7,7 +7,22 @@ export interface Content {
   [key: string]: any;
 }
 
-// getPosts
+export interface PostPreview {
+  url: string;
+  type?: "video" | "gif" | "image";
+  headers?: Record<string, string>;
+}
+
+export type ProviderCapability = "catalog" | "stream" | "search";
+
+export interface PostExternalIds {
+  tmdb?: number;
+  imdb?: string;
+  anilist?: number;
+  mal?: number;
+}
+
+// getPosts and getSearchPosts
 export interface Post {
   title: string;
   link: string;
@@ -17,6 +32,20 @@ export interface Post {
   borderRadius?: number;
   tag?: string;
   cornerTag?: string;
+  preview?: string | PostPreview;
+  previewVideo?: string;
+  previewGif?: string;
+  previewHeaders?: Record<string, string>;
+  id?: string;
+  type?: "movie" | "series";
+  year?: number;
+  rating?: number;
+  background?: string;
+  logo?: string;
+  description?: string;
+  genres?: string[];
+  isAnime?: boolean;
+  ids?: PostExternalIds;
 }
 
 export type TextTracks = {
@@ -67,11 +96,11 @@ export interface Info {
   poster?: string;
   logo?: string;
   synopsis: string;
-  /** Set true for anime movies and series to enable anime trackers in Vega. */
   isAnime?: boolean;
   imdbId: string;
-  tmdbId?: string;
+  tmdbId?: number | string;
   type: string;
+  quickDownload?: boolean;
   tags?: string[];
   cast?: string[];
   rating?: string;
@@ -80,31 +109,77 @@ export interface Info {
 }
 // getEpisodeLinks
 export interface EpisodeLink {
+  seasonNumber?: number;
+  episodeNumber?: number;
   title: string;
   link: string;
   description?: string;
   image?: string;
+  quickDownload?: boolean;
   skip?: SkipInterval[];
 }
 
 export interface Link {
+  seasonNumber?: number;
   title: string;
   quality?: string;
   episodesLink?: string;
+  quickDownload?: boolean;
   directLinks?: {
+    seasonNumber?: number;
+    episodeNumber?: number;
     title: string;
     link: string;
     type?: "movie" | "series";
     description?: string;
     image?: string;
+    quickDownload?: boolean;
     skip?: SkipInterval[];
   }[];
 }
 
 // catalog
+export interface CatalogFilterOption {
+  label: string;
+  value: string;
+}
+
+export interface CatalogFilterConfig {
+  contentType?: boolean | ("all" | "movie" | "series")[];
+  genre?: CatalogFilterOption[];
+  year?: boolean;
+  season?: boolean;
+  language?: CatalogFilterOption[];
+  timePeriod?: ("day" | "week" | "month" | "year" | "all")[];
+  sortBy?: CatalogFilterOption[];
+}
+
+export interface CatalogCustomFilter {
+  key: string;
+  label: string;
+  type: "select" | "toggle";
+  options?: CatalogFilterOption[];
+  default?: string | boolean;
+}
+
 export interface Catalog {
   title: string;
   filter: string;
+  hero?: boolean;
+  filters?: CatalogFilterConfig;
+  customFilters?: CatalogCustomFilter[];
+}
+
+export interface ProviderDetails {
+  title?: string;
+  background?: string;
+  poster?: string;
+  logo?: string;
+  description?: string;
+  genres?: string[];
+  rating?: number;
+  year?: number;
+  ids?: PostExternalIds;
 }
 
 export type CatalogList =
@@ -134,16 +209,31 @@ export interface ProviderType {
   GetHomePosts: ({
     filter,
     page,
+    filters,
     providerValue,
     signal,
     providerContext,
   }: {
     filter: string;
     page: number;
+    filters?: Record<string, unknown>;
     providerValue: string;
     signal: AbortSignal;
     providerContext: ProviderContext;
   }) => Promise<Post[]>;
+  GetDetails?: ({
+    id,
+    link,
+    providerValue,
+    signal,
+    providerContext,
+  }: {
+    id?: string;
+    link?: string;
+    providerValue: string;
+    signal?: AbortSignal;
+    providerContext: ProviderContext;
+  }) => Promise<ProviderDetails | undefined>;
   GetEpisodeLinks?: ({
     url,
     providerContext,
@@ -255,7 +345,15 @@ interface SettingsNumberField extends SettingsFieldBase {
   max?: number;
 }
 
+export interface SettingsButtonField extends SettingsFieldBase {
+  type: "button";
+  /** Optional button text; defaults to label. */
+  buttonLabel?: string;
+  defaultValue?: never;
+}
+
 export type SettingsField =
+  | SettingsButtonField
   | SettingsTextField
   | SettingsToggleField
   | SettingsSelectField
@@ -271,4 +369,6 @@ export type ProviderContext = {
     options?: OpenWebViewOptions,
   ) => Promise<OpenWebViewResult>;
   kvStore: ProviderKvStore;
+  /** Existing cookies for this source author and URL; does not open a browser. */
+  getCookies?: (url: string) => Promise<Record<string, string>>;
 };

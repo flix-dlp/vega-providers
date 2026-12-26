@@ -1,7 +1,7 @@
 {
   "name": "vega-providers",
   "version": "1.0.0",
-  "description": "Zero-TMDB Vega App providers converted from All-in-One-Nuvio (Castle, Net77, MovieBox, AniFam, HiStream, 111477)",
+  "description": "Zero-TMDB Vega App providers (6 All-in-One-Nuvio originals + 21 live-verified Zenda-Cross providers = 27 total)",
   "license": "ISC",
   "type": "commonjs",
   "scripts": {

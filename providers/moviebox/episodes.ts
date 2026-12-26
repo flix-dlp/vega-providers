@@ -1,68 +1,67 @@
 import { EpisodeLink, ProviderContext } from "../types";
-import { mbRequest } from "./shared";
-import { parseJsonSafe } from "../extractors/http";
+import { decodeLink, encodeLink } from "./utils";
+import { throwProviderError } from "../providerErrors";
+import { toValidEpisode, toValidSeason } from "../tracking";
 
 export const getEpisodes = async function ({
   url,
-  providerContext,
 }: {
   url: string;
   providerContext: ProviderContext;
 }): Promise<EpisodeLink[]> {
   try {
-    const parsed = parseJsonSafe(url) || {};
-    const subjectId = String(parsed.subjectId || url);
-    const se = Number(parsed.se || 1);
-    let maxEp = Number(parsed.maxEp || 0);
+    const playback = decodeLink(url);
+    const episodes: EpisodeLink[] = [];
 
-    if (maxEp <= 0) {
-      const sInfo = await mbRequest(
-        "GET",
-        `/wefeed-mobile-bff/subject-api/season-info?subjectId=${encodeURIComponent(subjectId)}`,
-        null,
-        providerContext
-      );
-      const seasons: any[] = Array.isArray(sInfo?.data?.seasons) ? sInfo.data.seasons : [];
-      const match = seasons.find((s) => Number(s.se) === se);
-      maxEp = Number(match?.maxEp || 0);
-    }
+    for (const season of playback.seasons || []) {
+      const seasonNumber = season.se || 1;
+      const maxEpFromRes = season.resolutions?.length
+        ? Math.max(0, ...season.resolutions.map((r) => r.epNum || 0))
+        : 0;
+      const availableEpisodes = season.allEp
+        ? season.allEp
+            .split(",")
+            .map(Number)
+            .filter((episode) => episode > 0)
+        : Array.from(
+            {
+              length:
+                maxEpFromRes > 0
+                  ? Math.min(season.maxEp || maxEpFromRes, maxEpFromRes)
+                  : season.maxEp || 0,
+            },
+            (_, index) => index + 1,
+          );
 
-    if (maxEp <= 0) {
-      const res = await mbRequest(
-        "GET",
-        `/wefeed-mobile-bff/subject-api/resource?subjectId=${encodeURIComponent(subjectId)}&page=1&perPage=100`,
-        null,
-        providerContext
-      );
-      const list: any[] = Array.isArray(res?.data?.list) ? res.data.list : [];
-      const epSet: Record<number, boolean> = {};
-      for (const item of list) {
-        if (Number(item?.se || 0) === se && Number(item?.ep || 0) > 0) {
-          epSet[Number(item.ep)] = true;
+      for (const episode of availableEpisodes) {
+        const resolution = season.resolutions
+          ?.filter((item) => (item.epNum || 0) >= episode)
+          .sort(
+            (a, b) => (b.resolution || 0) - (a.resolution || 0),
+          )[0]?.resolution;
+
+        if (season.resolutions?.length && !resolution) {
+          continue;
         }
-      }
-      const nums = Object.keys(epSet).map(Number).sort((a, b) => a - b);
-      if (nums.length > 0) {
-        return nums.map((ep) => ({
-          title: `Episode ${ep}`,
-          link: JSON.stringify({ subjectId, se, ep }),
-        }));
-      }
-      maxEp = 1;
-    }
 
-    // Cap single dropdown at 200 items for huge continuous anime like One Piece (show latest 200 or first 200)
-    const out: EpisodeLink[] = [];
-    const cap = Math.min(maxEp, 200);
-    for (let ep = 1; ep <= cap; ep++) {
-      out.push({
-        title: `Episode ${ep}`,
-        link: JSON.stringify({ subjectId, se, ep }),
-      });
+        const validSeason = toValidSeason(seasonNumber);
+        const validEpisode = toValidEpisode(episode);
+        episodes.push({
+          ...(validSeason !== undefined ? { seasonNumber: validSeason } : {}),
+          ...(validEpisode !== undefined ? { episodeNumber: validEpisode } : {}),
+          title: `S${String(seasonNumber).padStart(2, "0")} E${String(episode).padStart(2, "0")}`,
+          link: encodeLink({
+            ...playback,
+            seasons: undefined,
+            season: seasonNumber,
+            episode,
+            resolution,
+          }),
+        });
+      }
     }
-    return out;
-  } catch (err) {
-    console.error("[MovieBox] getEpisodes error:", err);
-    return [];
+    return episodes;
+  } catch (error) {
+    throwProviderError("MovieBox Web", "episodes", error);
   }
 };
