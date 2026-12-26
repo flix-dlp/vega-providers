@@ -18,7 +18,7 @@
   {
     "display_name": "MovieBox",
     "value": "moviebox",
-    "version": "1.2.1",
+    "version": "1.2.2",
     "icon": "https://img.icons8.com/color/96/clapperboard.png",
     "type": "global",
     "disabled": false,

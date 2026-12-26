@@ -382,7 +382,8 @@ export const getStream = async function ({
     ] as PlayStream[];
     const nonVipSources = sources.filter((source) => source.url && !source.vipLocked);
     const fullSources = nonVipSources.filter((s: any) => !/\/preview\//i.test(String(s.url || "")) && (isSeries || !s.duration || Number(s.duration) > 960));
-    const availableSources = fullSources.length > 0 ? fullSources : nonVipSources;
+    const availableSources = fullSources;
+    if (!availableSources.length) return [];
 
     console.log("MovieBox Web stream sources", availableSources);
     const streams = await Promise.all(
