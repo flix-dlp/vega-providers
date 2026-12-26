@@ -195,18 +195,23 @@ export function detailPath(link: string): string {
 }
 
 export function absoluteUrl(baseUrl: string, path: string): string {
-  return new URL(path, `${baseUrl}/`).toString();
+  const cleanBase = String(baseUrl || defaultBaseUrl).replace(/\/+$/, "");
+  const raw = String(path || "").trim();
+  if (!raw) return `${cleanBase}/`;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith("//")) return `https:${raw}`;
+  return raw.startsWith("/") ? `${cleanBase}${raw}` : `${cleanBase}/${raw}`;
 }
 
 // Bound CDN artwork before download and decoding, including oversized originals.
 export function posterUrl(value: string | undefined, width = 600): string {
   if (!value) return "";
-  try {
-    const url = new URL(value);
-    if (!url.hostname.endsWith(".aoneroom.com")) return value;
-    url.searchParams.set("x-oss-process", `image/resize,w_${width},limit_1`);
-    return url.toString();
-  } catch {
-    return value;
-  }
+  const raw = String(value).trim();
+  if (!/^https?:\/\/[^/?#]*\.aoneroom\.com(?:[:/?#]|$)/i.test(raw)) return raw;
+  if (raw.includes("x-oss-process=")) return raw;
+  const hashIdx = raw.indexOf("#");
+  const main = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+  const hash = hashIdx >= 0 ? raw.slice(hashIdx) : "";
+  const sep = main.includes("?") ? "&" : "?";
+  return `${main}${sep}x-oss-process=image%2Fresize%2Cw_${width}%2Climit_1${hash}`;
 }

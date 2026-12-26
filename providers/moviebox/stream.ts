@@ -97,15 +97,15 @@ async function getCaptions(
   try {
     if (!stream.id || !stream.format) return [];
 
-    const params = new URLSearchParams({
-      format: stream.format,
-      id: stream.id,
-      subjectId: playback.subjectId,
-      detailPath: playback.detailPath,
-    });
+    const qs = [
+      `format=${encodeURIComponent(stream.format)}`,
+      `id=${encodeURIComponent(stream.id)}`,
+      `subjectId=${encodeURIComponent(playback.subjectId)}`,
+      `detailPath=${encodeURIComponent(playback.detailPath)}`,
+    ].join("&");
     const url = absoluteUrl(
       baseUrl,
-      `/wefeed-h5api-bff/subject/caption?${params}`,
+      `/wefeed-h5api-bff/subject/caption?${qs}`,
     );
     const headers = { ...requestHeaders, "User-Agent": userAgent, Referer: referer };
 
@@ -117,7 +117,8 @@ async function getCaptions(
         validateStatus: () => true,
       });
       if (res.status >= 200 && res.status < 300) {
-        return mapCaptions(res.data?.data?.captions || []);
+        const parsed = typeof res.data === "string" ? JSON.parse(res.data) : res.data;
+        return mapCaptions(parsed?.data?.captions || []);
       }
       return [];
     }
@@ -156,7 +157,7 @@ function checkPlaybackLimit(result: any): void {
 
 async function fetchPlayData(
   apiBase: string,
-  params: URLSearchParams,
+  params: Array<[string, string]>,
   refererUrl: string,
   ua: string,
   providerContext?: ProviderContext,
@@ -226,9 +227,19 @@ export const getStream = async function ({
     if (!playback.subjectId && playback.detailPath) {
       try {
         const detailUrl = absoluteUrl(baseUrl, `/moviesDetail/${playback.detailPath}`);
-        const res = await fetch(detailUrl);
-        if (res.ok) {
-          const detail = parseNuxtDetail(await res.text(), providerContext.cheerio);
+        const res = await providerContext.axios.get(detailUrl, {
+          headers: {
+            Cookie: "token=",
+            Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            Referer: `${baseUrl}/`,
+            "User-Agent": userAgent,
+          },
+          timeout: 12000,
+          validateStatus: () => true,
+        });
+        if (res.status >= 200 && res.status < 300) {
+          const html = typeof res.data === "string" ? res.data : String(res.data || "");
+          const detail = parseNuxtDetail(html, providerContext.cheerio);
           if (detail?.subject?.subjectId) {
             playback.subjectId = detail.subject.subjectId;
             if (!playback.fallbackSubjectId) {
@@ -256,24 +267,27 @@ export const getStream = async function ({
         ? playback.episode
         : 1;
 
-    const watchParams = new URLSearchParams({
-      id: playback.subjectId,
-      type: "/movie/detail",
-      detailSe: isSeries && seasonNumber > 0 ? String(seasonNumber) : "",
-      detailEp: isSeries && episodeNumber > 0 ? String(episodeNumber) : "",
-      lang: "en",
-    });
+    const toQuery = (pairs: Array<[string, string]>) =>
+      pairs.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&");
+
+    const watchParams: Array<[string, string]> = [
+      ["id", playback.subjectId],
+      ["type", "/movie/detail"],
+      ["detailSe", isSeries && seasonNumber > 0 ? String(seasonNumber) : ""],
+      ["detailEp", isSeries && episodeNumber > 0 ? String(episodeNumber) : ""],
+      ["lang", "en"],
+    ];
     const referer = absoluteUrl(
       baseUrl,
-      `/movies/${playback.detailPath}?${watchParams}`,
+      `/movies/${playback.detailPath}?${toQuery(watchParams)}`,
     );
-    const playParams = new URLSearchParams({
-      subjectId: playback.subjectId,
-      detailPath: playback.detailPath,
-    });
+    const playParams: Array<[string, string]> = [
+      ["subjectId", playback.subjectId],
+      ["detailPath", playback.detailPath],
+    ];
     if (isSeries && seasonNumber > 0) {
-      playParams.set("se", String(seasonNumber));
-      playParams.set("ep", String(episodeNumber));
+      playParams.push(["se", String(seasonNumber)]);
+      playParams.push(["ep", String(episodeNumber)]);
     }
 
     let playResult = await fetchPlayData(
@@ -292,24 +306,24 @@ export const getStream = async function ({
     ) {
       const fbSubjectId = playback.fallbackSubjectId || playback.subjectId;
       const fbDetailPath = playback.fallbackDetailPath || playback.detailPath;
-      const fbParams = new URLSearchParams({
-        subjectId: fbSubjectId,
-        detailPath: fbDetailPath,
-      });
+      const fbParams: Array<[string, string]> = [
+        ["subjectId", fbSubjectId],
+        ["detailPath", fbDetailPath],
+      ];
       if (isSeries && seasonNumber > 0) {
-        fbParams.set("se", String(seasonNumber));
-        fbParams.set("ep", String(episodeNumber));
+        fbParams.push(["se", String(seasonNumber)]);
+        fbParams.push(["ep", String(episodeNumber)]);
       }
-      const fbWatchParams = new URLSearchParams({
-        id: fbSubjectId,
-        type: "/movie/detail",
-        detailSe: isSeries && seasonNumber > 0 ? String(seasonNumber) : "",
-        detailEp: isSeries && episodeNumber > 0 ? String(episodeNumber) : "",
-        lang: "en",
-      });
+      const fbWatchParams: Array<[string, string]> = [
+        ["id", fbSubjectId],
+        ["type", "/movie/detail"],
+        ["detailSe", isSeries && seasonNumber > 0 ? String(seasonNumber) : ""],
+        ["detailEp", isSeries && episodeNumber > 0 ? String(episodeNumber) : ""],
+        ["lang", "en"],
+      ];
       const fbReferer = absoluteUrl(
         baseUrl,
-        `/movies/${fbDetailPath}?${fbWatchParams}`,
+        `/movies/${fbDetailPath}?${toQuery(fbWatchParams)}`,
       );
       const fbResult = await fetchPlayData(
         baseUrl,
@@ -326,10 +340,10 @@ export const getStream = async function ({
 
     // If still no playable streams, try without se/ep
     if (!hasPlayableStreams(playResult)) {
-      const cleanParams = new URLSearchParams({
-        subjectId: playback.subjectId,
-        detailPath: playback.detailPath,
-      });
+      const cleanParams: Array<[string, string]> = [
+        ["subjectId", playback.subjectId],
+        ["detailPath", playback.detailPath],
+      ];
       const cleanResult = await fetchPlayData(
         baseUrl,
         cleanParams,
@@ -367,7 +381,7 @@ export const getStream = async function ({
       ...(playData.dash || []),
     ] as PlayStream[];
     const nonVipSources = sources.filter((source) => source.url && !source.vipLocked);
-    const fullSources = nonVipSources.filter((s: any) => !/\/preview\//i.test(String(s.url || "")) && (!s.duration || Number(s.duration) > 960));
+    const fullSources = nonVipSources.filter((s: any) => !/\/preview\//i.test(String(s.url || "")) && (isSeries || !s.duration || Number(s.duration) > 960));
     const availableSources = fullSources.length > 0 ? fullSources : nonVipSources;
 
     console.log("MovieBox Web stream sources", availableSources);
@@ -390,6 +404,12 @@ export const getStream = async function ({
         headers: sourceHeaders(source, streamHeaders),
       })),
     );
+    streams.sort((a, b) => {
+      const aMp4 = a.type === "mp4" ? 1 : 0;
+      const bMp4 = b.type === "mp4" ? 1 : 0;
+      if (aMp4 !== bMp4) return bMp4 - aMp4;
+      return (Number(b.quality) || 0) - (Number(a.quality) || 0);
+    });
     if (isDownload) {
       const [preferred, subtitlePreference] = await Promise.all([
         providerContext.kvStore?.get<string>("downloadQuality"),

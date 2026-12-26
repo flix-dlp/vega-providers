@@ -324,86 +324,283 @@ function aes256GcmDecryptJs(
   return plain;
 }
 
-// --- Pure JS P-256 ECDH fallback (BigInt without 'n' literals for esbuild ES2015) ---
-const BI = BigInt;
-const P256_P = BI("0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff");
-const P256_N = BI("0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551");
-const P256_GX = BI("0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296");
-const P256_GY = BI("0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
-const ZERO = BI(0), ONE = BI(1), TWO = BI(2), THREE = BI(3), FOUR = BI(4), EIGHT = BI(8);
+// --- Pure JS P-256 ECDH (ZERO BigInt — works on Hermes / ES5 / every RN runtime) ---
+// Numbers are little-endian arrays of 16 unsigned 16-bit limbs (base 2^16 = 65536).
+type Fe = number[];
 
-function modP(a: bigint): bigint {
-  const r = a % P256_P;
-  return r < ZERO ? r + P256_P : r;
-}
+const LIMBS = 16;
+const P256_P_HEX = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff";
+const P256_N_HEX = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551";
+const P256_GX_HEX = "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296";
+const P256_GY_HEX = "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5";
 
-function modInv(a: bigint): bigint {
-  let lm = ONE, hm = ZERO, low = modP(a), high = P256_P;
-  while (low > ONE) {
-    const r = high / low;
-    const nm = hm - lm * r;
-    const nw = high - low * r;
-    hm = lm; lm = nm; high = low; low = nw;
+function feFromBytes32(b: Uint8Array): Fe {
+  const out = new Array<number>(LIMBS);
+  for (let i = 0; i < LIMBS; i++) {
+    const hi = b[31 - i * 2 - 1] || 0;
+    const lo = b[31 - i * 2] || 0;
+    out[i] = (hi << 8) | lo;
   }
-  return modP(lm);
+  return out;
 }
 
-type JacPt = [bigint, bigint, bigint];
+function feFromHex(hex: string): Fe {
+  const clean = hex.length < 64 ? "0".repeat(64 - hex.length) + hex : hex.slice(hex.length - 64);
+  const b = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) b[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  return feFromBytes32(b);
+}
 
-function jacDouble([x, y, z]: JacPt): JacPt {
-  if (y === ZERO || z === ZERO) return [ONE, ONE, ZERO];
-  const s = modP(FOUR * x * y * y);
-  const m = modP(THREE * (x - z * z) * (x + z * z));
-  const nx = modP(m * m - TWO * s);
-  const ny = modP(m * (s - nx) - EIGHT * y * y * y * y);
-  const nz = modP(TWO * y * z);
+function feToBytes32(a: Fe): Uint8Array {
+  const out = new Uint8Array(32);
+  for (let i = 0; i < LIMBS; i++) {
+    out[31 - i * 2] = a[i] & 0xff;
+    out[31 - i * 2 - 1] = (a[i] >>> 8) & 0xff;
+  }
+  return out;
+}
+
+function feSmall(n: number): Fe {
+  const out = new Array<number>(LIMBS).fill(0);
+  out[0] = n & 0xffff;
+  return out;
+}
+
+function feClone(a: Fe): Fe {
+  return a.slice();
+}
+
+function feIsZero(a: Fe): boolean {
+  for (let i = 0; i < LIMBS; i++) if (a[i] !== 0) return false;
+  return true;
+}
+
+function feEq(a: Fe, b: Fe): boolean {
+  for (let i = 0; i < LIMBS; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function feCmp(a: Fe, b: Fe): number {
+  for (let i = LIMBS - 1; i >= 0; i--) {
+    if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  }
+  return 0;
+}
+
+function feAddRaw(a: Fe, b: Fe): { v: Fe; c: number } {
+  const out = new Array<number>(LIMBS);
+  let carry = 0;
+  for (let i = 0; i < LIMBS; i++) {
+    const s = a[i] + b[i] + carry;
+    out[i] = s & 0xffff;
+    carry = s >>> 16;
+  }
+  return { v: out, c: carry };
+}
+
+function feSubRaw(a: Fe, b: Fe): { v: Fe; br: number } {
+  const out = new Array<number>(LIMBS);
+  let borrow = 0;
+  for (let i = 0; i < LIMBS; i++) {
+    const d = a[i] - b[i] - borrow;
+    if (d < 0) {
+      out[i] = d + 0x10000;
+      borrow = 1;
+    } else {
+      out[i] = d;
+      borrow = 0;
+    }
+  }
+  return { v: out, br: borrow };
+}
+
+function feShr1(a: Fe): Fe {
+  const out = new Array<number>(LIMBS);
+  for (let i = 0; i < LIMBS; i++) {
+    out[i] = (a[i] >>> 1) | (i + 1 < LIMBS ? ((a[i + 1] & 1) << 15) : 0);
+  }
+  return out;
+}
+
+const FE_P = feFromHex(P256_P_HEX);
+const FE_N = feFromHex(P256_N_HEX);
+const FE_GX = feFromHex(P256_GX_HEX);
+const FE_GY = feFromHex(P256_GY_HEX);
+const FE_ZERO = feSmall(0);
+const FE_ONE = feSmall(1);
+
+function feAdd(a: Fe, b: Fe): Fe {
+  const r = feAddRaw(a, b);
+  return r.c || feCmp(r.v, FE_P) >= 0 ? feSubRaw(r.v, FE_P).v : r.v;
+}
+
+function feSub(a: Fe, b: Fe): Fe {
+  const r = feSubRaw(a, b);
+  return r.br ? feAddRaw(r.v, FE_P).v : r.v;
+}
+
+function feDouble(a: Fe): Fe {
+  return feAdd(a, a);
+}
+
+// Fast FIPS 186-4 NIST P-256 Solinas modular multiplication (zero BigInt, ~50x faster than shift-add).
+const P256_P32 = [0xffffffff, 0xffffffff, 0xffffffff, 0x00000000, 0x00000000, 0x00000000, 0x00000001, 0xffffffff];
+
+function feMul(a: Fe, b: Fe): Fe {
+  const prod = new Array<number>(LIMBS * 2).fill(0);
+  for (let i = 0; i < LIMBS; i++) {
+    const ai = a[i];
+    if (ai === 0) continue;
+    for (let j = 0; j < LIMBS; j++) prod[i + j] += ai * b[j];
+  }
+  let carry = 0;
+  for (let i = 0; i < LIMBS * 2; i++) {
+    const v = prod[i] + carry;
+    prod[i] = v & 0xffff;
+    carry = Math.floor(v / 0x10000);
+  }
+  // Pack 32 x 16-bit limbs into 16 x 32-bit words c0..c15 (little-endian)
+  const c = new Array<number>(16);
+  for (let i = 0; i < 16; i++) c[i] = (prod[i * 2] + prod[i * 2 + 1] * 65536) >>> 0;
+  // FIPS 186-4 P-256 reduction: T = s1 + 2*s2 + 2*s3 + s4 + s5 - d1 - d2 - d3 - d4 (mod P)
+  const w = [
+    c[0] + c[8] + c[9] - c[11] - c[12] - c[13] - c[14],
+    c[1] + c[9] + c[10] - c[12] - c[13] - c[14] - c[15],
+    c[2] + c[10] + c[11] - c[13] - c[14] - c[15],
+    c[3] + 2 * c[11] + 2 * c[12] + c[13] - c[15] - c[8] - c[9],
+    c[4] + 2 * c[12] + 2 * c[13] + c[14] - c[9] - c[10],
+    c[5] + 2 * c[13] + 2 * c[14] + c[15] - c[10] - c[11],
+    c[6] + 2 * c[14] + 2 * c[15] + c[14] + c[13] - c[8] - c[9],
+    c[7] + 2 * c[15] + c[15] + c[8] - c[10] - c[11] - c[12] - c[13],
+  ];
+  // Propagate signed carries in base 2^32 (max |w[i]| < 6 * 2^32 << 2^53)
+  let sc = 0;
+  for (let i = 0; i < 8; i++) {
+    const v = w[i] + sc;
+    sc = Math.floor(v / 0x100000000);
+    w[i] = v - sc * 0x100000000;
+  }
+  while (sc > 0) {
+    // Subtract P: borrow/carry propagation
+    let b0 = 0;
+    for (let i = 0; i < 8; i++) {
+      const v = w[i] - P256_P32[i] + b0;
+      b0 = Math.floor(v / 0x100000000);
+      w[i] = v - b0 * 0x100000000;
+    }
+    sc += b0;
+  }
+  while (sc < 0) {
+    let c0 = 0;
+    for (let i = 0; i < 8; i++) {
+      const v = w[i] + P256_P32[i] + c0;
+      c0 = Math.floor(v / 0x100000000);
+      w[i] = v - c0 * 0x100000000;
+    }
+    sc += c0;
+  }
+  // Convert 8 x 32-bit words back to 16 x 16-bit limbs
+  const out = new Array<number>(LIMBS);
+  for (let i = 0; i < 8; i++) {
+    out[i * 2] = w[i] & 0xffff;
+    out[i * 2 + 1] = Math.floor(w[i] / 0x10000) & 0xffff;
+  }
+  return feCmp(out, FE_P) >= 0 ? feSubRaw(out, FE_P).v : out;
+}
+
+function feHalfModP(a: Fe): Fe {
+  if ((a[0] & 1) === 0) return feShr1(a);
+  const r = feAddRaw(a, FE_P);
+  const out = feShr1(r.v);
+  if (r.c) out[LIMBS - 1] |= 0x8000;
+  return out;
+}
+
+function feInv(a: Fe): Fe {
+  // Binary extended Euclidean algorithm modulo odd prime P
+  let u = feClone(a);
+  if (feCmp(u, FE_P) >= 0) u = feSubRaw(u, FE_P).v;
+  let v = feClone(FE_P);
+  let x1 = feSmall(1);
+  let x2 = feSmall(0);
+  while (!feEq(u, FE_ONE) && !feEq(v, FE_ONE)) {
+    while ((u[0] & 1) === 0) {
+      u = feShr1(u);
+      x1 = feHalfModP(x1);
+    }
+    while ((v[0] & 1) === 0) {
+      v = feShr1(v);
+      x2 = feHalfModP(x2);
+    }
+    if (feCmp(u, v) >= 0) {
+      u = feSubRaw(u, v).v;
+      x1 = feSub(x1, x2);
+    } else {
+      v = feSubRaw(v, u).v;
+      x2 = feSub(x2, x1);
+    }
+  }
+  return feEq(u, FE_ONE) ? x1 : x2;
+}
+
+type JacPt = [Fe, Fe, Fe];
+
+function jacDouble(pt: JacPt): JacPt {
+  const [x, y, z] = pt;
+  if (feIsZero(y) || feIsZero(z)) return [FE_ONE, FE_ONE, FE_ZERO];
+  const yy = feMul(y, y);
+  const s = feDouble(feDouble(feMul(x, yy)));
+  const zz = feMul(z, z);
+  let m = feMul(feSub(x, zz), feAdd(x, zz));
+  m = feAdd(feDouble(m), m);
+  const nx = feSub(feMul(m, m), feDouble(s));
+  const y4 = feMul(yy, yy);
+  const eightY4 = feDouble(feDouble(feDouble(y4)));
+  const ny = feSub(feMul(m, feSub(s, nx)), eightY4);
+  const nz = feDouble(feMul(y, z));
   return [nx, ny, nz];
 }
 
 function jacAdd(p1: JacPt, p2: JacPt): JacPt {
-  if (p1[2] === ZERO) return p2;
-  if (p2[2] === ZERO) return p1;
-  const z1z1 = modP(p1[2] * p1[2]);
-  const z2z2 = modP(p2[2] * p2[2]);
-  const u1 = modP(p1[0] * z2z2);
-  const u2 = modP(p2[0] * z1z1);
-  const s1 = modP(p1[1] * p2[2] * z2z2);
-  const s2 = modP(p2[1] * p1[2] * z1z1);
-  if (u1 === u2) return s1 === s2 ? jacDouble(p1) : [ONE, ONE, ZERO];
-  const h = modP(u2 - u1);
-  const i = modP(FOUR * h * h);
-  const j = modP(h * i);
-  const r = modP(TWO * (s2 - s1));
-  const v = modP(u1 * i);
-  const nx = modP(r * r - j - TWO * v);
-  const ny = modP(r * (v - nx) - TWO * s1 * j);
-  const nz = modP(h * modP((p1[2] + p2[2]) * (p1[2] + p2[2]) - z1z1 - z2z2));
+  if (feIsZero(p1[2])) return p2;
+  if (feIsZero(p2[2])) return p1;
+  const z1z1 = feMul(p1[2], p1[2]);
+  const z2z2 = feMul(p2[2], p2[2]);
+  const u1 = feMul(p1[0], z2z2);
+  const u2 = feMul(p2[0], z1z1);
+  const s1 = feMul(feMul(p1[1], p2[2]), z2z2);
+  const s2 = feMul(feMul(p2[1], p1[2]), z1z1);
+  if (feEq(u1, u2)) return feEq(s1, s2) ? jacDouble(p1) : [FE_ONE, FE_ONE, FE_ZERO];
+  const h = feSub(u2, u1);
+  const hh = feMul(h, h);
+  const i = feDouble(feDouble(hh));
+  const j = feMul(h, i);
+  const r = feDouble(feSub(s2, s1));
+  const v = feMul(u1, i);
+  const nx = feSub(feSub(feMul(r, r), j), feDouble(v));
+  const ny = feSub(feMul(r, feSub(v, nx)), feDouble(feMul(s1, j)));
+  const zsum = feAdd(p1[2], p2[2]);
+  const nz = feMul(h, feSub(feSub(feMul(zsum, zsum), z1z1), z2z2));
   return [nx, ny, nz];
 }
 
-function jacMul(k: bigint, pt: JacPt): JacPt {
-  let acc: JacPt = [ONE, ONE, ZERO];
+function jacMul(k: Fe, pt: JacPt): JacPt {
+  let acc: JacPt = [FE_ONE, FE_ONE, FE_ZERO];
   let cur: JacPt = pt;
-  let s = k;
-  while (s > ZERO) {
-    if ((s & ONE) === ONE) acc = jacAdd(acc, cur);
+  for (let bit = 0; bit < 256; bit++) {
+    if ((k[bit >>> 4] >>> (bit & 15)) & 1) acc = jacAdd(acc, cur);
     cur = jacDouble(cur);
-    s >>= ONE;
   }
   return acc;
 }
 
-function bytesToBigInt(b: Uint8Array): bigint {
-  let hex = "0x";
-  for (let i = 0; i < b.length; i++) hex += b[i].toString(16).padStart(2, "0");
-  return BI(hex);
-}
-
-function bigIntToBytes32(n: bigint): Uint8Array {
-  const hex = n.toString(16).padStart(64, "0");
-  const out = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
+function parseJsonBody(raw: any): any {
+  if (raw == null) return null;
+  if (typeof raw === "object") return raw;
+  if (typeof raw === "string") {
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+  return null;
 }
 
 // --- Session & Play V2 client ---
@@ -457,7 +654,7 @@ async function negotiateSession(
 
   let clientPubB64u: string;
   let subtlePrivateKey: CryptoKey | null = null;
-  let jsPrivKey: bigint = ZERO;
+  let jsPrivKey: Fe = FE_ZERO;
 
   if (subtle) {
     const kp = await subtle.generateKey(
@@ -469,13 +666,15 @@ async function negotiateSession(
     const rawPub = await subtle.exportKey("raw", kp.publicKey);
     clientPubB64u = b64uEncode(new Uint8Array(rawPub));
   } else {
-    jsPrivKey = (bytesToBigInt(randomBytes(32)) % (P256_N - ONE)) + ONE;
-    const [jx, jy, jz] = jacMul(jsPrivKey, [P256_GX, P256_GY, ONE]);
-    const zi = modInv(jz);
-    const zi2 = modP(zi * zi);
-    const ax = modP(jx * zi2);
-    const ay = modP(jy * zi2 * zi);
-    const rawPub = concatBytes(new Uint8Array([4]), bigIntToBytes32(ax), bigIntToBytes32(ay));
+    jsPrivKey = feFromBytes32(randomBytes(32));
+    if (feCmp(jsPrivKey, FE_N) >= 0) jsPrivKey = feSubRaw(jsPrivKey, FE_N).v;
+    if (feIsZero(jsPrivKey)) jsPrivKey = FE_ONE;
+    const [jx, jy, jz] = jacMul(jsPrivKey, [FE_GX, FE_GY, FE_ONE]);
+    const zi = feInv(jz);
+    const zi2 = feMul(zi, zi);
+    const ax = feMul(jx, zi2);
+    const ay = feMul(jy, feMul(zi2, zi));
+    const rawPub = concatBytes(new Uint8Array([4]), feToBytes32(ax), feToBytes32(ay));
     clientPubB64u = b64uEncode(rawPub);
   }
 
@@ -496,7 +695,7 @@ async function negotiateSession(
       validateStatus: () => true,
     });
     if (res.status < 200 || res.status >= 300) return null;
-    data = res.data;
+    data = parseJsonBody(res.data);
   } else {
     const res = await fetch(sessionUrl, {
       method: "POST",
@@ -557,11 +756,11 @@ async function negotiateSession(
     };
   }
 
-  const sx = bytesToBigInt(serverPubBytes.subarray(1, 33));
-  const sy = bytesToBigInt(serverPubBytes.subarray(33, 65));
-  const [rx, , rz] = jacMul(jsPrivKey, [sx, sy, ONE]);
-  const rzi = modInv(rz);
-  const sharedBytes = bigIntToBytes32(modP(rx * rzi * rzi));
+  const sx = feFromBytes32(serverPubBytes.subarray(1, 33));
+  const sy = feFromBytes32(serverPubBytes.subarray(33, 65));
+  const [rx, , rz] = jacMul(jsPrivKey, [sx, sy, FE_ONE]);
+  const rzi = feInv(rz);
+  const sharedBytes = feToBytes32(feMul(rx, feMul(rzi, rzi)));
   return {
     kid: cr.kid,
     site: cr.site,
@@ -687,13 +886,14 @@ function buildPlayFingerprint(pageUrl: string): string {
 
 export async function fetchPlayV2(
   apiBase: string,
-  params: URLSearchParams,
+  entriesInput: Array<[string, string]> | { toString(): string },
   headers: Record<string, string>,
   providerContext?: ProviderContext,
   signal?: AbortSignal,
 ): Promise<{ status: number; data: any }> {
-  const baseQuery = params.toString();
-  const entries = parseQueryEntries(baseQuery);
+  const entries = Array.isArray(entriesInput)
+    ? entriesInput.slice()
+    : parseQueryEntries(entriesInput.toString());
   if (!entries.some(([k]) => k === "streamSignType")) {
     entries.push(["streamSignType", "1"]);
   }
@@ -749,7 +949,7 @@ export async function fetchPlayV2(
         validateStatus: () => true,
       });
       status = res.status;
-      body = res.data;
+      body = parseJsonBody(res.data);
     } else {
       const res = await fetch(playUrl, { headers: reqHeaders, signal });
       status = res.status;

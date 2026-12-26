@@ -24,8 +24,12 @@ type SubjectListResponse = {
 };
 
 const pageSize = 18;
+const defaultUserAgent =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const requestHeaders = {
+  Cookie: "token=",
   Accept: "application/json",
+  "User-Agent": defaultUserAgent,
   "x-client-info": JSON.stringify({ timezone: "Asia/Colombo" }),
   "x-source": "",
 };
@@ -34,12 +38,8 @@ function trailerPreview(trailer: unknown): PostPreview | undefined {
   const url = (trailer as { videoAddress?: { url?: unknown } } | null)
     ?.videoAddress?.url;
   if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return;
-  try {
-    const parsed = new URL(url);
-    if (!parsed.username && !parsed.password) return { url, type: "video" };
-  } catch {
-    // Some titles have incomplete trailer metadata.
-  }
+  if (/^https?:\/\/[^/?#]*@/i.test(url)) return;
+  return { url, type: "video" };
 }
 
 function collectSubjectPreviews(value: unknown): Map<string, SubjectPreview> {
@@ -96,10 +96,24 @@ async function fetchPosts(
   providerContext: ProviderContext,
 ): Promise<Post[]> {
   const baseUrl = await getProviderBaseUrl();
-  const response = await fetch(absoluteUrl(baseUrl, path), { signal });
-  if (!response.ok) throw new Error(`MovieBox Web returned ${response.status}`);
+  const ua = providerContext?.commonHeaders?.["User-Agent"] || defaultUserAgent;
+  const fullUrl = absoluteUrl(baseUrl, path);
+  const res = await providerContext.axios.get(fullUrl, {
+    headers: {
+      Cookie: "token=",
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      Referer: `${baseUrl}/`,
+      "User-Agent": ua,
+    },
+    signal,
+    timeout: 15000,
+    validateStatus: () => true,
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`MovieBox Web returned ${res.status}`);
+  }
 
-  const html = await response.text();
+  const html = typeof res.data === "string" ? res.data : String(res.data || "");
   const $ = providerContext.cheerio.load(html);
   const subjects = collectSubjectPreviews(
     parseNuxtData(html, providerContext.cheerio),
@@ -161,26 +175,38 @@ async function fetchCatalogPage(
   filter: string,
   page: number,
   signal: AbortSignal,
+  providerContext: ProviderContext,
 ): Promise<Post[]> {
   const baseUrl = await getProviderBaseUrl();
-  const params = new URLSearchParams({
-    page: String(Math.max(1, page)),
-    perPage: String(pageSize),
-  });
+  const ua = providerContext?.commonHeaders?.["User-Agent"] || defaultUserAgent;
+  const parts = [
+    `page=${encodeURIComponent(String(Math.max(1, page)))}`,
+    `perPage=${encodeURIComponent(String(pageSize))}`,
+  ];
   if (filter === "/newWeb/movie") {
-    params.set("tabId", "ONEROOM_MOVIE");
+    parts.push("tabId=ONEROOM_MOVIE");
   }
 
-  const response = await fetch(
-    absoluteUrl(
-      baseUrl,
-      `/wefeed-h5api-bff/subject/trending?${params.toString()}`,
-    ),
-    { headers: requestHeaders, signal },
+  const fullUrl = absoluteUrl(
+    baseUrl,
+    `/wefeed-h5api-bff/subject/trending?${parts.join("&")}`,
   );
-  if (!response.ok) throw new Error(`MovieBox Web returned ${response.status}`);
+  const res = await providerContext.axios.get(fullUrl, {
+    headers: {
+      ...requestHeaders,
+      Referer: `${baseUrl}/`,
+      Origin: baseUrl,
+      "User-Agent": ua,
+    },
+    signal,
+    timeout: 15000,
+    validateStatus: () => true,
+  });
+  if (res.status < 200 || res.status >= 300) {
+    throw new Error(`MovieBox Web returned ${res.status}`);
+  }
 
-  const payload = (await response.json()) as SubjectListResponse;
+  const payload = (typeof res.data === "string" ? JSON.parse(res.data) : res.data) as SubjectListResponse;
   if (payload.code !== 0) {
     throw new Error(payload.message || "MovieBox Web catalog request failed");
   }
@@ -209,7 +235,7 @@ export const getPosts = async function ({
 }): Promise<Post[]> {
   const path = filter || "/";
   if (["/", "/newWeb/movie", "/newWeb/tv-series"].includes(path)) {
-    return fetchCatalogPage(path, page, signal);
+    return fetchCatalogPage(path, page, signal, providerContext);
   }
   if (page > 1) return [];
   return fetchPosts(path, signal, providerContext);
