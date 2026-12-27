@@ -3,7 +3,16 @@ import { aes128CbcDecryptBase64, base64DecodeBytes, utf8ToBytes } from "../extra
 import { parseJsonSafe } from "../extractors/http";
 import { cachedSingleflight } from "../extractors/cache";
 
-export const CASTLE_BASE = "https://api.hlowb.com";
+export const CASTLE_BASES: string[] = [
+  "https://api.hwnou.com",
+  "https://api.flucn.com",
+  "https://api.fszcxy.com",
+  "https://api.hlowb.com",
+  "https://api.castlemov.in",
+];
+export const CASTLE_BASE = CASTLE_BASES[0];
+let activeCastleBase = CASTLE_BASES[0];
+
 export const PKG = "com.external.castle";
 export const CHANNEL = "IndiaA";
 export const CLIENT = "1";
@@ -15,22 +24,28 @@ const HOME_TTL = 10 * 60 * 1000;
 const DETAIL_TTL = 10 * 60 * 1000;
 
 export const API_HEADERS: Record<string, string> = {
-  "User-Agent": "okhttp/4.9.3",
+  "User-Agent": "okhttp/4.9.0",
   Accept: "application/json",
   "Accept-Language": "en-US,en;q=0.9",
-  Referer: CASTLE_BASE,
 };
 
+// Matches AnyFilm DownloadHeaders.kt (CASTLE_UA = "okhttp/4.9.0") to prevent CDN 403 downloads
 export const PLAYBACK_HEADERS: Record<string, string> = {
-  "User-Agent":
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36",
-  Accept: "video/webm,video/ogg,video/*;q=0.9,application/ogg;q=0.7,audio/*;q=0.6,*/*;q=0.5",
+  "User-Agent": "okhttp/4.9.0",
+  Accept: "*/*",
   "Accept-Language": "en-US,en;q=0.9",
-  "Sec-Fetch-Dest": "video",
-  "Sec-Fetch-Mode": "no-cors",
-  "Sec-Fetch-Site": "cross-site",
-  DNT: "1",
 };
+
+function getOrderedBases(): string[] {
+  return [activeCastleBase, ...CASTLE_BASES.filter((b) => b !== activeCastleBase)];
+}
+
+function replaceCastleBase(url: string, base: string): string {
+  for (const known of CASTLE_BASES) {
+    if (url.startsWith(known)) return base + url.slice(known.length);
+  }
+  return url.startsWith("http") ? url : base + (url.startsWith("/") ? url : `/${url}`);
+}
 
 export function extractCipher(data: any): string {
   if (data && typeof data === "object" && typeof data.data === "string") {
@@ -70,13 +85,22 @@ export async function getSecurityKey(
     SEC_KEY_CACHE,
     SEC_KEY_TTL,
     async () => {
-      const url = `${CASTLE_BASE}/v0.1/system/getSecurityKey/1?channel=${CHANNEL}&clientType=${CLIENT}&lang=${LANG}`;
-      const res = await axios.get(url, { headers: API_HEADERS, timeout: 7000 });
-      const json = parseJsonSafe(res.data);
-      if (!json || json.code !== 200 || !json.data) {
-        throw new Error("Castle security key error");
+      let lastErr: unknown = null;
+      for (const base of getOrderedBases()) {
+        try {
+          const url = `${base}/v0.1/system/getSecurityKey/1?channel=${CHANNEL}&clientType=${CLIENT}&lang=${LANG}`;
+          const res = await axios.get(url, { headers: API_HEADERS, timeout: 7000 });
+          const json = parseJsonSafe(res.data);
+          if (!json || json.code !== 200 || !json.data) {
+            throw new Error("Castle security key error");
+          }
+          activeCastleBase = base;
+          return String(json.data);
+        } catch (err) {
+          lastErr = err;
+        }
       }
-      return String(json.data);
+      throw lastErr || new Error("Castle security key error across all hosts");
     },
     { kvStore, persist: true, force: forceRefresh, shouldCache: (k) => Boolean(k) }
   );
@@ -89,24 +113,35 @@ export async function castleGetDecrypted(
 ): Promise<any> {
   const { axios } = providerContext;
   let secKey = await getSecurityKey(providerContext, false);
-  const res = await axios.get(url, {
-    headers: API_HEADERS,
-    timeout: 8000,
-    signal,
-    transformResponse: [(d: any) => d],
-  });
-  try {
-    return decryptCastle(extractCipher(res.data), secKey);
-  } catch {
-    secKey = await getSecurityKey(providerContext, true);
-    const retry = await axios.get(url, {
-      headers: API_HEADERS,
-      timeout: 8000,
-      signal,
-      transformResponse: [(d: any) => d],
-    });
-    return decryptCastle(extractCipher(retry.data), secKey);
+  let lastErr: unknown = null;
+  for (const base of getOrderedBases()) {
+    const targetUrl = replaceCastleBase(url, base);
+    try {
+      const res = await axios.get(targetUrl, {
+        headers: API_HEADERS,
+        timeout: 8000,
+        signal,
+        transformResponse: [(d: any) => d],
+      });
+      try {
+        const dec = decryptCastle(extractCipher(res.data), secKey);
+        activeCastleBase = base;
+        return dec;
+      } catch {
+        secKey = await getSecurityKey(providerContext, true);
+        const retry = await axios.get(replaceCastleBase(url, activeCastleBase), {
+          headers: API_HEADERS,
+          timeout: 8000,
+          signal,
+          transformResponse: [(d: any) => d],
+        });
+        return decryptCastle(extractCipher(retry.data), secKey);
+      }
+    } catch (err) {
+      lastErr = err;
+    }
   }
+  throw lastErr || new Error("Castle GET failed across all hosts");
 }
 
 export async function castlePostDecrypted(
@@ -118,24 +153,35 @@ export async function castlePostDecrypted(
   const { axios } = providerContext;
   let secKey = await getSecurityKey(providerContext, false);
   const headers = { ...API_HEADERS, "Content-Type": "application/json" };
-  const res = await axios.post(url, body, {
-    headers,
-    timeout: 8000,
-    signal,
-    transformResponse: [(d: any) => d],
-  });
-  try {
-    return decryptCastle(extractCipher(res.data), secKey);
-  } catch {
-    secKey = await getSecurityKey(providerContext, true);
-    const retry = await axios.post(url, body, {
-      headers,
-      timeout: 8000,
-      signal,
-      transformResponse: [(d: any) => d],
-    });
-    return decryptCastle(extractCipher(retry.data), secKey);
+  let lastErr: unknown = null;
+  for (const base of getOrderedBases()) {
+    const targetUrl = replaceCastleBase(url, base);
+    try {
+      const res = await axios.post(targetUrl, body, {
+        headers,
+        timeout: 8000,
+        signal,
+        transformResponse: [(d: any) => d],
+      });
+      try {
+        const dec = decryptCastle(extractCipher(res.data), secKey);
+        activeCastleBase = base;
+        return dec;
+      } catch {
+        secKey = await getSecurityKey(providerContext, true);
+        const retry = await axios.post(replaceCastleBase(url, activeCastleBase), body, {
+          headers,
+          timeout: 8000,
+          signal,
+          transformResponse: [(d: any) => d],
+        });
+        return decryptCastle(extractCipher(retry.data), secKey);
+      }
+    } catch (err) {
+      lastErr = err;
+    }
   }
+  throw lastErr || new Error("Castle POST failed across all hosts");
 }
 
 export async function getCastleHomeRows(
