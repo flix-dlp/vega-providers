@@ -1,3 +1,70 @@
 // @vega-provider net77
-// @vega-version 1.1.0
-"use strict";var __defProp=Object.defineProperty,__getOwnPropDesc=Object.getOwnPropertyDescriptor,__getOwnPropNames=Object.getOwnPropertyNames,__hasOwnProp=Object.prototype.hasOwnProperty,__export=(target,all)=>{for(var name in all)__defProp(target,name,{get:all[name],enumerable:!0})},__copyProps=(to,from,except,desc)=>{if(from&&"object"==typeof from||"function"==typeof from)for(let key of __getOwnPropNames(from))__hasOwnProp.call(to,key)||key===except||__defProp(to,key,{get:()=>from[key],enumerable:!(desc=__getOwnPropDesc(from,key))||desc.enumerable});return to},__toCommonJS=mod=>__copyProps(__defProp({},"__esModule",{value:!0}),mod),catalog_exports={};__export(catalog_exports,{catalog:()=>catalog,genres:()=>genres});var catalog=[{title:"Netflix - Home",filter:"nf:home"},{title:"Netflix - Movies",filter:"nf:movie"},{title:"Netflix - Series",filter:"nf:series"},{title:"Prime Video - Home",filter:"pv:home"},{title:"Prime Video - Movies",filter:"pv:movie"},{title:"Prime Video - Series",filter:"pv:series"},{title:"Hotstar - Home",filter:"hs:home"},{title:"Hotstar - Movies",filter:"hs:movie"},{title:"Hotstar - Series",filter:"hs:series"}],genres=[{title:"Action",filter:"search:action"},{title:"Horror",filter:"search:horror"},{title:"Comedy",filter:"search:comedy"},{title:"Crime",filter:"search:crime"},{title:"Hindi",filter:"search:hindi"},{title:"Korean",filter:"search:korean"},{title:"Anime",filter:"search:anime"}];exports.catalog=catalog,exports.genres=genres;
+// @vega-version 2.1.0
+var catalog = [
+  {
+    "title": "Trending Movies",
+    "filter": "trending:movie:week",
+    "hero": true
+  },
+  {
+    "title": "Trending TV Series",
+    "filter": "trending:tv:week"
+  },
+  {
+    "title": "Popular Movies",
+    "filter": "movie:popular"
+  },
+  {
+    "title": "Top Rated Movies",
+    "filter": "movie:top_rated"
+  },
+  {
+    "title": "Bollywood & Hindi",
+    "filter": "discover:movie:with_original_language=hi&sort_by=popularity.desc"
+  },
+  {
+    "title": "Popular TV Series",
+    "filter": "tv:popular"
+  },
+  {
+    "title": "Anime Series",
+    "filter": "discover:tv:with_genres=16&with_original_language=ja&sort_by=popularity.desc"
+  }
+];
+
+var genres = [
+  {
+    "title": "Action",
+    "filter": "discover:movie:with_genres=28&sort_by=popularity.desc"
+  },
+  {
+    "title": "Comedy",
+    "filter": "discover:movie:with_genres=35&sort_by=popularity.desc"
+  },
+  {
+    "title": "Drama",
+    "filter": "discover:movie:with_genres=18&sort_by=popularity.desc"
+  },
+  {
+    "title": "Sci-Fi",
+    "filter": "discover:movie:with_genres=878&sort_by=popularity.desc"
+  },
+  {
+    "title": "Thriller",
+    "filter": "discover:movie:with_genres=53&sort_by=popularity.desc"
+  },
+  {
+    "title": "Horror",
+    "filter": "discover:movie:with_genres=27&sort_by=popularity.desc"
+  },
+  {
+    "title": "Animation",
+    "filter": "discover:movie:with_genres=16&sort_by=popularity.desc"
+  },
+  {
+    "title": "Crime",
+    "filter": "discover:movie:with_genres=80&sort_by=popularity.desc"
+  }
+];
+
+module.exports = { catalog: catalog, genres: genres };

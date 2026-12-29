@@ -1,241 +1,145 @@
-[
-  {
-    "display_name": "Castle VIP",
-    "value": "castle",
-    "version": "1.2.0",
-    "icon": "https://img.icons8.com/color/96/castle.png",
-    "type": "global",
-    "disabled": false
-  },
-  {
-    "display_name": "NetMirror (Net77)",
-    "value": "net77",
-    "version": "1.1.0",
-    "icon": "https://net77.cc/favicon.ico",
-    "type": "global",
-    "disabled": false
-  },
-  {
-    "display_name": "MovieBox",
-    "value": "moviebox",
-    "version": "1.2.3",
-    "icon": "https://img.icons8.com/color/96/clapperboard.png",
-    "type": "global",
-    "disabled": false,
-    "hasSettings": true
-  },
-  {
-    "display_name": "AniFam Anime",
-    "value": "anifam",
-    "version": "1.1.0",
-    "icon": "https://anifam.net/favicon.ico",
-    "type": "global",
-    "disabled": false
-  },
-  {
-    "display_name": "HiStream Direct",
-    "value": "histream",
-    "version": "1.1.0",
-    "icon": "https://histream.app/icon-192.png",
-    "type": "global",
-    "disabled": false
-  },
-  {
-    "display_name": "111477 Direct",
-    "value": "p111477",
-    "version": "1.1.0",
-    "icon": "https://img.icons8.com/color/96/film-reel.png",
-    "type": "global",
-    "disabled": false
-  },
-  {
-    "display_name": "VMovies",
-    "value": "vega",
-    "version": "2.54",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/vega.png",
-    "type": "global",
-    "disabled": false,
-    "hasSettings": true
-  },
-  {
-    "display_name": "MoviesDrive",
-    "value": "drive",
-    "version": "2.32",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/drive.png",
-    "type": "global",
-    "disabled": false,
-    "hasSettings": true
-  },
-  {
-    "display_name": "4khdHub",
-    "value": "4khdhub",
-    "version": "2.22",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/4khdhub.png",
-    "type": "global",
-    "disabled": false,
-    "hasSettings": true
-  },
-  {
-    "display_name": "MoviezWap",
-    "value": "moviezwap",
-    "version": "1.4",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/moviezwap.png",
-    "type": "india",
-    "disabled": false
-  },
-  {
-    "display_name": "GokuHD",
-    "value": "gokuHD",
-    "version": "1.8",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/gokuHD.png",
-    "type": "global",
-    "disabled": false
-  },
-  {
-    "display_name": "MultiStream",
-    "value": "autoEmbed",
-    "version": "3.13",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/autoEmbed.png",
-    "type": "global",
-    "disabled": false,
-    "hasSettings": true
-  },
-  {
-    "display_name": "DramaCool",
-    "value": "dramacool",
-    "version": "1.5",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/dramacool.png",
-    "type": "global",
-    "disabled": false
-  },
-  {
-    "display_name": "KissKh",
-    "value": "kissKh",
-    "version": "1.6",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/kissKh.png",
-    "type": "english",
-    "disabled": false
-  },
-  {
-    "display_name": "Rareanimes",
-    "value": "rareanimes",
-    "version": "1.2",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/rareanimes.png",
-    "type": "india",
-    "disabled": false,
-    "moduleVersionHeader": true
-  },
-  {
-    "display_name": "AnimeSalt",
-    "value": "animesalt",
-    "version": "1.4",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/animesalt.png",
-    "type": "anime",
-    "disabled": false,
-    "hasSettings": true
-  },
-  {
-    "display_name": "AnimeWorld",
-    "value": "animeworld",
-    "version": "1.1",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/animeworld.png",
-    "type": "anime",
-    "disabled": false,
-    "hasSettings": true
-  },
-  {
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/anikoto.png",
-    "display_name": "Anikoto",
-    "value": "anikoto",
-    "version": "2.4",
-    "type": "anime",
-    "disabled": false
-  },
-  {
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/kickAssAnime.png",
-    "display_name": "KickAssAnime",
-    "value": "kickAssAnime",
-    "version": "1.7",
-    "type": "anime",
-    "disabled": false
-  },
-  {
-    "display_name": "AniDream",
-    "value": "aniDream",
-    "version": "1.7",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/aniDream.png",
-    "type": "anime",
-    "disabled": false,
-    "moduleVersionHeader": true
-  },
-  {
-    "display_name": "PirateXPlay",
-    "value": "piratexplay",
-    "version": "1.0",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/piratexplay.png",
-    "type": "anime",
-    "disabled": false,
-    "moduleVersionHeader": true
-  },
-  {
-    "display_name": "Kartoons2",
-    "value": "kartoons2",
-    "version": "1.02",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/kartoons.png",
-    "type": "anime",
-    "disabled": false
-  },
-  {
-    "display_name": "Internet Archive",
-    "value": "internetArchive",
-    "version": "1.2",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/internetArchive.png",
-    "type": "global",
-    "disabled": false,
-    "hasSettings": true,
-    "moduleVersionHeader": true
-  },
-  {
-    "display_name": "YouTube",
-    "value": "youtube",
-    "version": "1.4",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/youtube.png",
-    "type": "global",
-    "disabled": false,
-    "hasSettings": true
-  },
-  {
-    "display_name": "Torrentio",
-    "value": "torrentio",
-    "version": "1.22",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/torrentio.png",
-    "type": "global",
-    "disabled": false,
-    "hasSettings": true
-  },
-  {
-    "display_name": "AnimeSub+",
-    "value": "animesub",
-    "version": "2.0",
-    "linkIdentity": {
-      "titleField": "malId",
-      "titlePrefix": "mal:",
-      "episodeField": "kitsuId",
-      "episodePrefix": "kitsu:",
-      "seriesSeparator": ":"
+{
+  "name": "All-in-One Vega Providers",
+  "providers": [
+    {
+      "value": "castle",
+      "display_name": "Castle VIP Streams",
+      "version": "2.2.0",
+      "icon": "https://img.icons8.com/color/96/castle.png",
+      "type": "india",
+      "disabled": false,
+      "hasSettings": true,
+      "capabilities": [
+        "catalog",
+        "stream",
+        "search"
+      ]
     },
-    "icon": "https://animesub.duckdns.org/assets/logo.png",
-    "type": "anime",
-    "disabled": false,
-    "hasSettings": true
-  },
-  {
-    "display_name": "Live TV",
-    "value": "liveTv",
-    "version": "1.1",
-    "icon": "https://cdn.jsdelivr.net/gh/Zenda-Cross/vega-providers@main/assets/liveTv.png",
-    "type": "global",
-    "disabled": false,
-    "moduleVersionHeader": true
-  }
-]
+    {
+      "value": "net77",
+      "display_name": "NetMirror (Net77)",
+      "version": "2.1.0",
+      "icon": "https://net77.cc/favicon.ico",
+      "type": "global",
+      "disabled": false,
+      "hasSettings": true,
+      "capabilities": [
+        "catalog",
+        "stream",
+        "search"
+      ]
+    },
+    {
+      "value": "bingr",
+      "display_name": "Bingr Multi-Source",
+      "version": "2.1.0",
+      "icon": "https://img.icons8.com/color/96/film-reel.png",
+      "type": "global",
+      "disabled": false,
+      "hasSettings": true,
+      "capabilities": [
+        "catalog",
+        "stream",
+        "search"
+      ]
+    },
+    {
+      "value": "moviebox",
+      "display_name": "MovieBox Streams",
+      "version": "2.2.4",
+      "icon": "https://img.icons8.com/color/96/clapperboard.png",
+      "type": "global",
+      "disabled": false,
+      "hasSettings": true,
+      "capabilities": [
+        "catalog",
+        "stream",
+        "search"
+      ]
+    },
+    {
+      "value": "anifam",
+      "display_name": "AniFam Anime",
+      "version": "2.1.0",
+      "icon": "https://anifam.net/favicon.ico",
+      "type": "anime",
+      "disabled": false,
+      "hasSettings": true,
+      "capabilities": [
+        "catalog",
+        "stream",
+        "search"
+      ]
+    },
+    {
+      "value": "rivestream",
+      "display_name": "RiveStream Multi",
+      "version": "2.1.0",
+      "icon": "https://www.rivestream.app/favicon.ico",
+      "type": "global",
+      "disabled": false,
+      "hasSettings": true,
+      "capabilities": [
+        "catalog",
+        "stream",
+        "search"
+      ]
+    },
+    {
+      "value": "streamrip",
+      "display_name": "Streamrip Direct",
+      "version": "2.1.0",
+      "icon": "https://streamrip.fun/favicon.ico",
+      "type": "global",
+      "disabled": false,
+      "hasSettings": true,
+      "capabilities": [
+        "catalog",
+        "stream",
+        "search"
+      ]
+    },
+    {
+      "value": "vidbox",
+      "display_name": "Vidbox Multi-Source",
+      "version": "2.1.0",
+      "icon": "https://vidbox.ac/icon-192x192.png",
+      "type": "india",
+      "disabled": false,
+      "hasSettings": true,
+      "capabilities": [
+        "catalog",
+        "stream",
+        "search"
+      ]
+    },
+    {
+      "value": "histream",
+      "display_name": "HiStream Direct & Hindi",
+      "version": "2.1.0",
+      "icon": "https://histream.app/icon-192.png",
+      "type": "india",
+      "disabled": false,
+      "hasSettings": true,
+      "capabilities": [
+        "catalog",
+        "stream",
+        "search"
+      ]
+    },
+    {
+      "value": "111477",
+      "display_name": "111477 Direct (.mkv)",
+      "version": "1.0.10",
+      "icon": "https://img.icons8.com/color/96/video-file.png",
+      "type": "english",
+      "disabled": false,
+      "hasSettings": true,
+      "capabilities": [
+        "catalog",
+        "stream",
+        "search"
+      ]
+    }
+  ]
+}

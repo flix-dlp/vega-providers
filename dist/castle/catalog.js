@@ -1,3 +1,66 @@
 // @vega-provider castle
-// @vega-version 1.2.0
-"use strict";var __defProp=Object.defineProperty,__getOwnPropDesc=Object.getOwnPropertyDescriptor,__getOwnPropNames=Object.getOwnPropertyNames,__hasOwnProp=Object.prototype.hasOwnProperty,__export=(target,all)=>{for(var name in all)__defProp(target,name,{get:all[name],enumerable:!0})},__copyProps=(to,from,except,desc)=>{if(from&&"object"==typeof from||"function"==typeof from)for(let key of __getOwnPropNames(from))__hasOwnProp.call(to,key)||key===except||__defProp(to,key,{get:()=>from[key],enumerable:!(desc=__getOwnPropDesc(from,key))||desc.enumerable});return to},__toCommonJS=mod=>__copyProps(__defProp({},"__esModule",{value:!0}),mod),catalog_exports={};__export(catalog_exports,{catalog:()=>catalog,genres:()=>genres});var catalog=[{title:"Popular Movies",filter:"row:Watch Popular Movies"},{title:"Popular WebSeries",filter:"row:Popular WebSeries"},{title:"Trending Now",filter:"row:Most Watching Trending Now"},{title:"Bollywood Movies",filter:"row:Bollywood Movie"},{title:"Tollywood Movies",filter:"row:Tollywood Movies"},{title:"Marvel Universe",filter:"row:Marvel Universe"},{title:"International Hits",filter:"row:Hottest International Film"},{title:"Recommended",filter:"row:Recommended for You"},{title:"Fantasy & Adventure",filter:"row:Fantasy and Adventure"},{title:"Horror & Thriller",filter:"row:Horror, Supernatural & Thriller"},{title:"Romantic",filter:"row:Most Romantic Movie&Series"},{title:"Reality Shows",filter:"row:Reality Shows"},{title:"Upcoming",filter:"row:Upcoming"}],genres=[{title:"Action",filter:"search:action"},{title:"Comedy",filter:"search:comedy"},{title:"Drama",filter:"search:drama"},{title:"Hindi",filter:"search:hindi"},{title:"Horror",filter:"search:horror"},{title:"Sci-Fi",filter:"search:sci-fi"},{title:"Thriller",filter:"search:thriller"},{title:"Anime",filter:"search:anime"}];exports.catalog=catalog,exports.genres=genres;
+// @vega-version 2.2.0
+var catalog = [
+  {
+    "title": "Trending Now",
+    "filter": "trending:all:week",
+    "hero": true
+  },
+  {
+    "title": "Bollywood & Hindi Movies",
+    "filter": "discover:movie:with_original_language=hi&sort_by=popularity.desc"
+  },
+  {
+    "title": "Hindi Web Series",
+    "filter": "discover:tv:with_original_language=hi&sort_by=popularity.desc"
+  },
+  {
+    "title": "South Indian Movies",
+    "filter": "discover:movie:with_original_language=ta|te|ml|kn&sort_by=popularity.desc"
+  },
+  {
+    "title": "Hollywood Movies",
+    "filter": "discover:movie:with_original_language=en&sort_by=popularity.desc"
+  },
+  {
+    "title": "Popular TV Series",
+    "filter": "tv:popular"
+  }
+];
+
+var genres = [
+  {
+    "title": "Hindi",
+    "filter": "discover:movie:with_original_language=hi&sort_by=popularity.desc"
+  },
+  {
+    "title": "Tamil",
+    "filter": "discover:movie:with_original_language=ta&sort_by=popularity.desc"
+  },
+  {
+    "title": "Telugu",
+    "filter": "discover:movie:with_original_language=te&sort_by=popularity.desc"
+  },
+  {
+    "title": "Malayalam",
+    "filter": "discover:movie:with_original_language=ml&sort_by=popularity.desc"
+  },
+  {
+    "title": "Action",
+    "filter": "discover:movie:with_genres=28&sort_by=popularity.desc"
+  },
+  {
+    "title": "Drama",
+    "filter": "discover:movie:with_genres=18&sort_by=popularity.desc"
+  },
+  {
+    "title": "Comedy",
+    "filter": "discover:movie:with_genres=35&sort_by=popularity.desc"
+  },
+  {
+    "title": "Thriller",
+    "filter": "discover:movie:with_genres=53&sort_by=popularity.desc"
+  }
+];
+
+module.exports = { catalog: catalog, genres: genres };

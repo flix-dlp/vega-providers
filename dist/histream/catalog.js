@@ -1,3 +1,66 @@
 // @vega-provider histream
-// @vega-version 1.1.0
-"use strict";var __defProp=Object.defineProperty,__getOwnPropDesc=Object.getOwnPropertyDescriptor,__getOwnPropNames=Object.getOwnPropertyNames,__hasOwnProp=Object.prototype.hasOwnProperty,__export=(target,all)=>{for(var name in all)__defProp(target,name,{get:all[name],enumerable:!0})},__copyProps=(to,from,except,desc)=>{if(from&&"object"==typeof from||"function"==typeof from)for(let key of __getOwnPropNames(from))__hasOwnProp.call(to,key)||key===except||__defProp(to,key,{get:()=>from[key],enumerable:!(desc=__getOwnPropDesc(from,key))||desc.enumerable});return to},__toCommonJS=mod=>__copyProps(__defProp({},"__esModule",{value:!0}),mod),catalog_exports={};__export(catalog_exports,{catalog:()=>catalog,genres:()=>genres});var catalog=[{title:"Trending Now",filter:"home:trending"},{title:"Latest Movies",filter:"home:movies"},{title:"New Episodes",filter:"home:newEps"},{title:"Latest in Hollywood",filter:"list:src=v&cat=latest"},{title:"Latest in Bollywood",filter:"list:src=r&cat=latest"},{title:"Netflix",filter:"list:src=v&cat=netflix"},{title:"Prime Video",filter:"list:src=v&cat=prime"},{title:"JioHotstar",filter:"list:src=v&cat=hotstar"},{title:"Anime",filter:"list:src=v&cat=anime"},{title:"K-Drama",filter:"list:src=v&cat=korean"},{title:"MX Player",filter:"list:src=r&cat=mx"}],genres=[{title:"Hindi",filter:"search:hindi"},{title:"Dual Audio",filter:"search:dual audio"},{title:"Bigg Boss",filter:"search:bigg boss"},{title:"4K",filter:"search:4k"},{title:"South",filter:"search:south"},{title:"Anime",filter:"search:anime"}];exports.catalog=catalog,exports.genres=genres;
+// @vega-version 2.1.0
+var catalog = [
+  {
+    "title": "Trending Hindi & Indian",
+    "filter": "discover:tv:with_original_language=hi&sort_by=popularity.desc",
+    "hero": true
+  },
+  {
+    "title": "Indian Reality & Shows",
+    "filter": "discover:tv:with_genres=10764&with_original_language=hi&sort_by=popularity.desc"
+  },
+  {
+    "title": "Hindi Movies",
+    "filter": "discover:movie:with_original_language=hi&sort_by=popularity.desc"
+  },
+  {
+    "title": "South Indian Movies",
+    "filter": "discover:movie:with_original_language=ta|te|ml|kn&sort_by=popularity.desc"
+  },
+  {
+    "title": "Hollywood Movies",
+    "filter": "movie:popular"
+  },
+  {
+    "title": "Anime Series",
+    "filter": "discover:tv:with_genres=16&with_original_language=ja&sort_by=popularity.desc"
+  }
+];
+
+var genres = [
+  {
+    "title": "Hindi",
+    "filter": "discover:movie:with_original_language=hi&sort_by=popularity.desc"
+  },
+  {
+    "title": "Tamil",
+    "filter": "discover:movie:with_original_language=ta&sort_by=popularity.desc"
+  },
+  {
+    "title": "Telugu",
+    "filter": "discover:movie:with_original_language=te&sort_by=popularity.desc"
+  },
+  {
+    "title": "Malayalam",
+    "filter": "discover:movie:with_original_language=ml&sort_by=popularity.desc"
+  },
+  {
+    "title": "Action",
+    "filter": "discover:movie:with_genres=28&sort_by=popularity.desc"
+  },
+  {
+    "title": "Drama",
+    "filter": "discover:movie:with_genres=18&sort_by=popularity.desc"
+  },
+  {
+    "title": "Comedy",
+    "filter": "discover:movie:with_genres=35&sort_by=popularity.desc"
+  },
+  {
+    "title": "Thriller",
+    "filter": "discover:movie:with_genres=53&sort_by=popularity.desc"
+  }
+];
+
+module.exports = { catalog: catalog, genres: genres };

@@ -1,3 +1,54 @@
 // @vega-provider anifam
-// @vega-version 1.1.0
-"use strict";var __defProp=Object.defineProperty,__getOwnPropDesc=Object.getOwnPropertyDescriptor,__getOwnPropNames=Object.getOwnPropertyNames,__hasOwnProp=Object.prototype.hasOwnProperty,__export=(target,all)=>{for(var name in all)__defProp(target,name,{get:all[name],enumerable:!0})},__copyProps=(to,from,except,desc)=>{if(from&&"object"==typeof from||"function"==typeof from)for(let key of __getOwnPropNames(from))__hasOwnProp.call(to,key)||key===except||__defProp(to,key,{get:()=>from[key],enumerable:!(desc=__getOwnPropDesc(from,key))||desc.enumerable});return to},__toCommonJS=mod=>__copyProps(__defProp({},"__esModule",{value:!0}),mod),catalog_exports={};__export(catalog_exports,{catalog:()=>catalog,genres:()=>genres});var catalog=[{title:"Trending Anime",filter:"home:trending"},{title:"Top Airing",filter:"home:top_airing"},{title:"Most Popular",filter:"home:most_popular"},{title:"Latest Episodes",filter:"home:latest"},{title:"New Releases",filter:"home:new_releases"},{title:"Top Movies",filter:"home:top_movies"},{title:"Completed Series",filter:"home:completed"},{title:"Top 10",filter:"home:top10"},{title:"All Anime Movies",filter:"browse:type=movie"},{title:"All Anime Series",filter:"browse:type=tv"}],genres=[{title:"Action",filter:"browse:genre=action"},{title:"Adventure",filter:"browse:genre=adventure"},{title:"Comedy",filter:"browse:genre=comedy"},{title:"Drama",filter:"browse:genre=drama"},{title:"Fantasy",filter:"browse:genre=fantasy"},{title:"Horror",filter:"browse:genre=horror"},{title:"Mystery",filter:"browse:genre=mystery"},{title:"Romance",filter:"browse:genre=romance"},{title:"Sci-Fi",filter:"browse:genre=sci-fi"},{title:"Slice of Life",filter:"browse:genre=slice-of-life"},{title:"Sports",filter:"browse:genre=sports"},{title:"Supernatural",filter:"browse:genre=supernatural"},{title:"Thriller",filter:"browse:genre=thriller"}];exports.catalog=catalog,exports.genres=genres;
+// @vega-version 2.1.0
+var catalog = [
+  {
+    "title": "Trending Anime",
+    "filter": "discover:tv:with_genres=16&with_original_language=ja&sort_by=popularity.desc",
+    "hero": true
+  },
+  {
+    "title": "Top Rated Anime",
+    "filter": "discover:tv:with_genres=16&with_original_language=ja&vote_count.gte=150&sort_by=vote_average.desc"
+  },
+  {
+    "title": "Anime Movies",
+    "filter": "discover:movie:with_genres=16&with_original_language=ja&sort_by=popularity.desc"
+  },
+  {
+    "title": "Latest Airing Anime",
+    "filter": "discover:tv:with_genres=16&with_original_language=ja&vote_count.gte=10&sort_by=first_air_date.desc"
+  },
+  {
+    "title": "Action Anime",
+    "filter": "discover:tv:with_genres=16,10759&with_original_language=ja&sort_by=popularity.desc"
+  }
+];
+
+var genres = [
+  {
+    "title": "Action & Adventure",
+    "filter": "discover:tv:with_genres=16,10759&with_original_language=ja&sort_by=popularity.desc"
+  },
+  {
+    "title": "Comedy",
+    "filter": "discover:tv:with_genres=16,35&with_original_language=ja&sort_by=popularity.desc"
+  },
+  {
+    "title": "Drama",
+    "filter": "discover:tv:with_genres=16,18&with_original_language=ja&sort_by=popularity.desc"
+  },
+  {
+    "title": "Sci-Fi & Fantasy",
+    "filter": "discover:tv:with_genres=16,10765&with_original_language=ja&sort_by=popularity.desc"
+  },
+  {
+    "title": "Mystery",
+    "filter": "discover:tv:with_genres=16,9648&with_original_language=ja&sort_by=popularity.desc"
+  },
+  {
+    "title": "Anime Movies",
+    "filter": "discover:movie:with_genres=16&with_original_language=ja&sort_by=popularity.desc"
+  }
+];
+
+module.exports = { catalog: catalog, genres: genres };
