@@ -17,14 +17,30 @@ All 10 providers from **All-in-One-Nuvio** ported to the **Vega App** extension 
 | HiStream Direct & Hindi | `histream` | `india` | `2.1.0` |
 | 111477 Direct (.mkv) | `111477` | `english` | `1.0.10` |
 
-## Add to Vega App
+## Add to Vega App (Copy-Paste URLs)
 
-1. Open **Vega** → **Settings** → **Extensions** → **Add Source**.
-2. Enter your GitHub username (if the repo is named `vega-providers`) **or** the full repository URL:
-   ```text
-   https://github.com/<USERNAME>/<REPO>
-   ```
-3. Or import `vega-providers-bundle.json` directly using Vega's local JSON bundle import.
+Open **Vega** → **Settings** → **Extensions** → **Add Source**, and paste any one of these:
+
+- **GitHub Short Name:**
+  ```text
+  flix-dlp
+  ```
+- **GitHub Repository URL:**
+  ```text
+  https://github.com/flix-dlp/vega-providers
+  ```
+- **Direct `manifest.json` Raw URL:**
+  ```text
+  https://raw.githubusercontent.com/flix-dlp/vega-providers/main/manifest.json
+  ```
+- **Direct `manifest.json` Raw URL (`refs/heads/main`):**
+  ```text
+  https://raw.githubusercontent.com/flix-dlp/vega-providers/refs/heads/main/manifest.json
+  ```
+- **Local JSON Bundle Import URL** (download and import via Vega's local JSON import):
+  ```text
+  https://raw.githubusercontent.com/flix-dlp/vega-providers/main/vega-providers-bundle.json
+  ```
 
 ## Build & Verify
 
