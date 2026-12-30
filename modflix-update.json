@@ -1,8 +1,8 @@
 {
-  "version": "1.0.4",
-  "versionCode": 5,
+  "version": "1.0.5",
+  "versionCode": 6,
   "force": false,
-  "title": "ModFlix v1.0.4 Update",
-  "changelog": "• Fixed MovieBox loading on Android 4G (removed Content-Type on GET, explicit x-user + set-cookie token extraction, cached home body, TextDecoder fallback & real error visibility)\n• Fixed Android bottom navigation bar touch handling (flattened nested elevations & replaced Pressable clipping with TouchableOpacity)\n• Nuvio-style Stream Player Audio & CC selector: parses HLS master playlist Audio/Subtitle tracks automatically, replaces UND with real language names (Hindi, English, Tamil, etc.), crisp CC chip",
+  "title": "ModFlix v1.0.5 Update",
+  "changelog": "• AnyFilm-style Built-in Local Engine: zero remote plugins or manifests — Server 1 (MovieBox) & Server 2 (Castle VIP) run directly inside the app\n• Fixed MovieBox Home page: now loads all 11 categorized rows (220 titles: Trending, Cinema, Bollywood, South Indian, Hollywood, Free Now, Indian Drama, Top Anime, K-Dramas, C-Dramas, Western TV) in 1 request\n• Fixed MovieBox Search auth with multi-host failover (h5-api + officialmoviebox) and real error visibility\n• Redesigned Nuvio-style Video Player HUD: clean translucent center controls, minimal quality badge, evenly-spaced bottom action bar (Audio, CC, Speed, Aspect, Episodes, Next, Sound)",
   "downloadUrl": "https://github.com/flix-dlp/modflix-app/releases/latest"
 }
