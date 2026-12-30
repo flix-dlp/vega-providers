@@ -1,8 +1,8 @@
 {
-  "version": "1.0.3",
-  "versionCode": 4,
+  "version": "1.0.4",
+  "versionCode": 5,
   "force": false,
-  "title": "ModFlix v1.0.3 Update",
-  "changelog": "• Streamlined to 2 built-in native plugins (MovieBox & Castle VIP) — zero TMDB for catalog, details, or episodes\n• Upgraded Streams & 1DM Download sheet: instant Stream | 1DM Download segmented toggle, BEST / HINDI / SUB / SKIP tags\n• Upgraded In-Player Sources sheet & redesigned Settings hub (live stats bar, color-coded icon tiles, min-1-plugin guard)\n• Progressive Home row loading (no blank timeout wipes) + 1-tap Search All Plugins on empty results\n• Removed bottom Details key-value table from Details screen",
+  "title": "ModFlix v1.0.4 Update",
+  "changelog": "• Fixed MovieBox loading on Android 4G (removed Content-Type on GET, explicit x-user + set-cookie token extraction, cached home body, TextDecoder fallback & real error visibility)\n• Fixed Android bottom navigation bar touch handling (flattened nested elevations & replaced Pressable clipping with TouchableOpacity)\n• Nuvio-style Stream Player Audio & CC selector: parses HLS master playlist Audio/Subtitle tracks automatically, replaces UND with real language names (Hindi, English, Tamil, etc.), crisp CC chip",
   "downloadUrl": "https://github.com/flix-dlp/modflix-app/releases/latest"
 }
