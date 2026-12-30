@@ -1,0 +1,8 @@
+{
+  "version": "1.0.1",
+  "versionCode": 2,
+  "force": false,
+  "title": "ModFlix v1.0.1 Update",
+  "changelog": "• Fixed images on Home, Search, Details, Library & Episodes (Cloudflare mirror + direct fallback)\n• Strict selected-provider filtering in Streams & Downloads\n• Fixed 1DM download stalling at 99% (real Promise.race timeouts)\n• Native Android External Player chooser (VLC / MX / mpv — never browser)\n• Android external SRT/VTT subtitles + Telegram & Update popups",
+  "downloadUrl": "https://github.com/flix-dlp/modflix-app/releases/latest"
+}
