@@ -1,8 +1,8 @@
 {
-  "version": "1.0.2",
-  "versionCode": 3,
+  "version": "1.0.3",
+  "versionCode": 4,
   "force": false,
-  "title": "ModFlix v1.0.2 Update",
-  "changelog": "• Fixed solid black overlays on Home, Continue Watching, Top 10, Hero, Details backdrop & Episode thumbnails (ScrimGradient Android SVG alpha fix)\n• Fixed VideoPlayer landscape strip bug (top/bottom scrims now smoothly transparent + compact heights)\n• Fixed Home loading white pull-to-refresh circle over skeleton\n• Redesigned Details page: taller cinematic hero, inline metadata row, full-width Play pill + 4-button glass utility dock, pill Season selector & upgraded cards\n• Provider fixes synced: HiStream Pixeldrain direct MKV + Net77 promo/ad clip rejection (v2.1.1)",
+  "title": "ModFlix v1.0.3 Update",
+  "changelog": "• Streamlined to 2 built-in native plugins (MovieBox & Castle VIP) — zero TMDB for catalog, details, or episodes\n• Upgraded Streams & 1DM Download sheet: instant Stream | 1DM Download segmented toggle, BEST / HINDI / SUB / SKIP tags\n• Upgraded In-Player Sources sheet & redesigned Settings hub (live stats bar, color-coded icon tiles, min-1-plugin guard)\n• Progressive Home row loading (no blank timeout wipes) + 1-tap Search All Plugins on empty results\n• Removed bottom Details key-value table from Details screen",
   "downloadUrl": "https://github.com/flix-dlp/modflix-app/releases/latest"
 }
