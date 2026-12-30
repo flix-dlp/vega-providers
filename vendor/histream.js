@@ -9,7 +9,8 @@
  * attaches multi-language external subtitles, and exposes direct Android DownloadManager links.
  */
 
-var HISTREAM_HOSTS = ['https://histream.lol', 'https://histream.app'];
+// histream.app is the frontend redirect target and returns 404 on /enter and /sapi/*.
+var HISTREAM_HOSTS = ['https://histream.lol'];
 var HISTREAM_BASE_URL = HISTREAM_HOSTS[0];
 var HISTREAM_REFERER = HISTREAM_BASE_URL + '/';
 
@@ -25,8 +26,8 @@ var MAX_GROUPS_TO_RESOLVE = 5;
 var RESOLVE_BATCH_SIZE = 3;
 var MAX_SUBTITLES_PER_STREAM = 8;
 
-var PREFERRED_OPTIONS = ['fsl2', 'fsl', 'server1', 'gdirect'];
-var BLOCKED_OPTIONS = { 'ten': true, 'pixel': true };
+var PREFERRED_OPTIONS = ['fsl2', 'fsl', 'server1', 'gdirect', 'pixel'];
+var BLOCKED_OPTIONS = { 'ten': true };
 
 var cachedCookie = '';
 var cachedCookieAt = 0;
@@ -765,6 +766,17 @@ async function probeDirectStream(url, fileHint) {
     }
 }
 
+function normalizeDirectCandidateUrl(url) {
+    var s = String(url || '').trim();
+    if (!s) return '';
+    // Convert Pixeldrain viewer pages (/u/<id>) to direct range-seekable binary URLs (/api/file/<id>).
+    var pd = s.match(/^(https?:\/\/(?:www\.)?pixeldrain\.(?:dev|com|net))\/u\/([a-zA-Z0-9_-]+)/i);
+    if (pd) {
+        return pd[1] + '/api/file/' + pd[2];
+    }
+    return s;
+}
+
 async function resolveGroupItem(entry, isMovie, reqEpisode, isIndianTitle) {
     var g = entry.group;
     var gJson = await fetchHiStreamJson('/sapi/g?k=' + encodeURIComponent(g.k), true);
@@ -784,7 +796,8 @@ async function resolveGroupItem(entry, isMovie, reqEpisode, isIndianTitle) {
             var goJson = await fetchHiStreamJson('/sapi/go?k=' + encodeURIComponent(optEntry.optKey) + '&m=u', true);
             if (!goJson || !goJson.url || !/^https?:\/\//i.test(goJson.url)) continue;
 
-            var probed = await probeDirectStream(goJson.url, dlJson.file);
+            var candidateUrl = normalizeDirectCandidateUrl(goJson.url);
+            var probed = await probeDirectStream(candidateUrl, dlJson.file);
             if (!probed) continue;
 
             var combinedInfoText = [g.head || '', dlJson.file || '', g.quality || ''].join(' ');
@@ -794,7 +807,8 @@ async function resolveGroupItem(entry, isMovie, reqEpisode, isIndianTitle) {
             var sizeStr = formatBytes(probed.totalBytes) || dlJson.size || g.size || null;
             var filename = extractFilenameFromUrlOrText(probed.url, dlJson.file);
 
-            var hostTag = probed.isR2 ? 'R2 Direct' : (optEntry.id ? optEntry.id.toUpperCase() : 'Direct');
+            var isPixel = /pixeldrain\./i.test(probed.url);
+            var hostTag = probed.isR2 ? 'R2 Direct' : (isPixel ? 'Pixeldrain' : (optEntry.id ? optEntry.id.toUpperCase() : 'Direct'));
             var displayName = 'HiStream | ' + hostTag + ' \u2022 ' + langMeta.name + ' [' + langMeta.tag + '] (' +
                 finalQ.label + (sizeStr ? (' - ' + sizeStr) : '') + ')';
 

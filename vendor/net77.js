@@ -241,6 +241,21 @@ function parseMasterPlaylist(m3u8Text, baseUrl) {
     var lines = m3u8Text.split('\n');
     var has1080p = false;
     var has720p = false;
+    var firstVariantUrl = '';
+    var hasUnknownTrap = /in=unknown::/i.test(m3u8Text);
+
+    function resolveUri(rawUri) {
+        if (!rawUri || /^https?:\/\//i.test(rawUri) || !baseUrl) return rawUri;
+        try {
+            return new URL(rawUri, baseUrl).href;
+        } catch (_) {
+            if (rawUri.charAt(0) === '/') {
+                var mOrigin = baseUrl.match(/^(https?:\/\/[^\/]+)/);
+                return mOrigin ? mOrigin[1] + rawUri : rawUri;
+            }
+            return baseUrl.replace(/\/[^\/]*$/, '/') + rawUri;
+        }
+    }
 
     for (var i = 0; i < lines.length; i++) {
         var line = lines[i];
@@ -280,6 +295,15 @@ function parseMasterPlaylist(m3u8Text, baseUrl) {
         } else if (line.indexOf('#EXT-X-STREAM-INF:') === 0) {
             if (/RESOLUTION=1920x1080/i.test(line)) has1080p = true;
             if (/RESOLUTION=1280x720/i.test(line)) has720p = true;
+            if (!firstVariantUrl) {
+                for (var vi = i + 1; vi < lines.length; vi++) {
+                    var nextLine = String(lines[vi] || '').trim();
+                    if (!nextLine) continue;
+                    if (nextLine.charAt(0) === '#') break;
+                    firstVariantUrl = resolveUri(nextLine);
+                    break;
+                }
+            }
         }
     }
 
@@ -310,7 +334,9 @@ function parseMasterPlaylist(m3u8Text, baseUrl) {
         badge: badge,
         primaryTag: primaryTag,
         quality: quality,
-        subs: subs
+        subs: subs,
+        firstVariantUrl: firstVariantUrl,
+        hasUnknownTrap: hasUnknownTrap
     };
 }
 
@@ -696,7 +722,10 @@ async function searchAndResolveOtt(ott, meta, isMovie, season, episode, cookie) 
         }
     }
 
-    var hasValidStream = pJson && (pJson.status === 'ok' || pJson.status === 'otp') && Boolean(pJson.video_link);
+    var hasValidStream = pJson &&
+        pJson.status === 'ok' &&
+        String(pJson.usertoken || '').toLowerCase() !== 'none' &&
+        Boolean(pJson.video_link);
     if (!hasValidStream) return null;
 
     if (pJson.referer && /^https?:\/\//i.test(pJson.referer)) {
@@ -735,7 +764,10 @@ async function searchAndResolveOtt(ott, meta, isMovie, season, episode, cookie) 
             var pRetryRes = await safeFetch(playerUrl, { headers: headers });
             if (pRetryRes.ok) {
                 var pRetryJson = await pRetryRes.json();
-                if (pRetryJson && pRetryJson.video_link) {
+                if (pRetryJson &&
+                    pRetryJson.status === 'ok' &&
+                    String(pRetryJson.usertoken || '').toLowerCase() !== 'none' &&
+                    pRetryJson.video_link) {
                     pJson = pRetryJson;
                     if (pJson.referer && /^https?:\/\//i.test(pJson.referer)) {
                         activeVerifyBase = normalizeOrigin(pJson.referer, activeVerifyBase);
@@ -761,7 +793,45 @@ async function searchAndResolveOtt(ott, meta, isMovie, season, episode, cookie) 
         console.warn('[Net77] Master playlist probe warning:', e.message);
     }
 
-    if (!playlistInfo) return null;
+    if (!playlistInfo || playlistInfo.hasUnknownTrap) {
+        if (playlistInfo && playlistInfo.hasUnknownTrap) {
+            console.log('[Net77] Rejecting unverified/promo playlist (in=unknown::)');
+        }
+        return null;
+    }
+
+    if (playlistInfo.firstVariantUrl) {
+        try {
+            var varRes = await safeFetch(playlistInfo.firstVariantUrl, {
+                headers: {
+                    'User-Agent': DEFAULT_HEADERS['User-Agent'],
+                    'Referer': streamReferer,
+                    'Cookie': activeCookie
+                }
+            }, 6500);
+            if (varRes.ok) {
+                var varText = await varRes.text();
+                if (/in=unknown::/i.test(varText)) {
+                    console.log('[Net77] Rejecting unverified/promo variant playlist (in=unknown::)');
+                    return null;
+                }
+                var extinfRe = /#EXTINF:([0-9.]+)/g;
+                var totalSec = 0;
+                var durMatch;
+                while ((durMatch = extinfRe.exec(varText)) !== null) {
+                    var segDur = parseFloat(durMatch[1]);
+                    if (isFinite(segDur) && segDur > 0) totalSec += segDur;
+                }
+                var minExpectedSec = isMovie ? 2400 : 300;
+                if (totalSec > 0 && totalSec < minExpectedSec) {
+                    console.log('[Net77] Rejecting short promo/ad clip (' + Math.round(totalSec) + 's < ' + minExpectedSec + 's)');
+                    return null;
+                }
+            }
+        } catch (ve) {
+            console.warn('[Net77] Variant duration check warning:', ve.message);
+        }
+    }
 
         var epTag = !isMovie ? ('S' + (season < 10 ? '0' : '') + season + 'E' + (episode < 10 ? '0' : '') + episode) : '';
         var streamTitle = isMovie

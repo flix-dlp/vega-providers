@@ -1,5 +1,5 @@
 // @vega-provider histream
-// @vega-version 2.1.0
+// @vega-version 2.1.1
 var catalog = [
   {
     "title": "Trending Hindi & Indian",

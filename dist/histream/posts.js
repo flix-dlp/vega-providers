@@ -1,5 +1,5 @@
 // @vega-provider histream
-// @vega-version 2.1.0
+// @vega-version 2.1.1
 var TMDB_PROXY_URL = 'https://db.wecollege.net/3';
 var TMDB_DIRECT_URL = 'https://api.themoviedb.org/3';
 var DEFAULT_TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
